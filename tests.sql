@@ -151,4 +151,51 @@ FROM (VALUES
  ('unknown amenity',       $v$'EX-00001',999,NULL$v$,'23503', 'listing_amenity_amenity_fk')
 ) AS t(label, vals, state, cname);
 
+-- Step 3
+UPDATE listing SET review_score = 8.4, distance_km = 2.90 WHERE listing_id = 'BC-57332';
+UPDATE listing SET review_score = 8.2, distance_km = 2.90 WHERE listing_id = 'EX-00001';
+\ir queries.sql
+
+DO $$ BEGIN
+    ASSERT (SELECT count(*) FROM location_stats) = 6, 'row per location';
+    ASSERT (SELECT count(*) FROM location_stats
+            WHERE listing_count = 2 AND review_score_total = 16.6
+              AND scored_listing_count = 2) = 4, 'rollup';
+    ASSERT (SELECT count(*) FROM location_stats WHERE listing_count = 0) = 2, 'empty';
+    RAISE NOTICE 'PASS stats roll up to ancestors';
+    PERFORM check_import();
+    RAISE NOTICE 'PASS valid data passes check_import';
+    ASSERT NOT EXISTS (SELECT 1 FROM suspect_distance), 'false positive';
+END $$;
+
+SELECT pg_temp.expect_error(t.label, t.stmt, t.state, t.cname)
+FROM (VALUES
+ ('stats duplicate',        $q$INSERT INTO location_stats VALUES (201,0,0,0,now())$q$, '23505', 'location_stats_pkey'),
+ ('stats unknown location', $q$INSERT INTO location_stats VALUES (999,0,0,0,now())$q$, '23503', 'location_stats_location_fk'),
+ ('stats no timestamp',     $q$INSERT INTO location_stats VALUES (999,0,0,0,NULL)$q$,  '23502', NULL),
+ ('stats negative count',   $q$UPDATE location_stats SET listing_count = -1 WHERE location_id = 9065$q$, '23514', 'location_stats_count_not_negative'),
+ ('stats scored > count',   $q$UPDATE location_stats SET scored_listing_count = 1 WHERE location_id = 9065$q$, '23514', 'location_stats_scored_range'),
+ ('stats total too high',   $q$UPDATE location_stats SET review_score_total = 1 WHERE location_id = 9065$q$, '23514', 'location_stats_total_range'),
+ ('stats NaN total',        $q$UPDATE location_stats SET review_score_total = 'NaN' WHERE location_id = 9065$q$, '23514', 'location_stats_total_range'),
+ ('orphan property',        $q$INSERT INTO property VALUES (999,800128,'Orphan',0,0); SELECT check_import()$q$, '23514', 'property_has_listing'),
+ ('distance without city',  $q$UPDATE property SET location_id = 206 WHERE property_group_id = 123; SELECT check_import()$q$, '23514', 'distance_requires_city'),
+ ('location without stats', $q$DELETE FROM location_stats WHERE location_id = 9065; SELECT check_import()$q$, '23514', 'location_has_stats')
+) AS t(label, stmt, state, cname);
+
+UPDATE listing SET distance_km = 0.32 WHERE listing_id = 'BC-57332';
+DO $$ BEGIN
+    ASSERT (SELECT straight_line_km FROM suspect_distance
+            WHERE listing_id = 'BC-57332') BETWEEN 2.1 AND 2.3, 'not reported';
+    RAISE NOTICE 'PASS impossible distance is reported';
+END $$;
+
+INSERT INTO location (location_id, type, name, short_name, slug, parent_id, path) VALUES
+ (8250,   'city', 'Half Moon Bay', 'Half Moon Bay', 'usa/california/half-moon-bay', 206, '201.206.8250'),
+ (179362, 'city', 'El Granada', 'El Granada', 'usa/california/half-moon-bay/el-granada', 8250, '201.206.8250.179362');
+DO $$ BEGIN
+    ASSERT (SELECT city_id FROM location_city WHERE location_id = 179362) = 179362, 'nearest';
+    ASSERT (SELECT city_id FROM location_city WHERE location_id = 206) IS NULL, 'no city';
+    RAISE NOTICE 'PASS nearest city is chosen';
+END $$;
+
 ROLLBACK;

@@ -136,4 +136,77 @@ CREATE TABLE listing_amenity (
         REFERENCES amenity (amenity_id)
 );
 
+CREATE TABLE location_stats (
+    location_id          bigint      NOT NULL,
+    listing_count        bigint      NOT NULL,
+    review_score_total   numeric     NOT NULL,
+    scored_listing_count bigint      NOT NULL,
+    updated_at           timestamptz NOT NULL,
+
+    CONSTRAINT location_stats_pkey PRIMARY KEY (location_id),
+    CONSTRAINT location_stats_location_fk FOREIGN KEY (location_id)
+        REFERENCES location (location_id),
+    CONSTRAINT location_stats_count_not_negative CHECK (listing_count >= 0),
+    CONSTRAINT location_stats_scored_range
+        CHECK (scored_listing_count BETWEEN 0 AND listing_count),
+    CONSTRAINT location_stats_total_range
+        CHECK (review_score_total BETWEEN 0 AND 10 * scored_listing_count)
+);
+
+-- Nearest city on each location's path, including itself
+CREATE VIEW location_city AS
+SELECT loc.location_id, c.location_id AS city_id, c.lat AS city_lat, c.lng AS city_lng
+FROM location loc
+LEFT JOIN LATERAL (
+    SELECT x.location_id, x.lat, x.lng
+    FROM unnest(string_to_array(loc.path::text, '.')::bigint[])
+         WITH ORDINALITY AS a(id, depth)
+    JOIN location x ON x.location_id = a.id
+    WHERE x.type = 'city'
+    ORDER BY a.depth DESC
+    LIMIT 1
+) c ON true;
+
+-- Report only: road distance can't be shorter than straight-line distance
+CREATE VIEW suspect_distance AS
+SELECT l.listing_id, l.distance_km, round(s.km::numeric, 2) AS straight_line_km
+FROM listing l
+JOIN property p USING (property_group_id)
+JOIN location_city c USING (location_id)
+CROSS JOIN LATERAL (
+    SELECT 12742 * asin(sqrt(least(1,
+        sin(radians((l.lat - c.city_lat)::float8) / 2) ^ 2 +
+        cos(radians(c.city_lat::float8)) * cos(radians(l.lat::float8)) *
+        sin(radians((l.lng - c.city_lng)::float8) / 2) ^ 2))) AS km
+) s
+WHERE c.city_lat IS NOT NULL AND l.distance_km < s.km - 0.01;
+
+CREATE FUNCTION check_import() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+    SELECT count(*) INTO n FROM property p
+    WHERE NOT EXISTS (SELECT 1 FROM listing l WHERE l.property_group_id = p.property_group_id);
+    IF n > 0 THEN
+        RAISE EXCEPTION '% properties have no listing', n
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'property_has_listing';
+    END IF;
+
+    SELECT count(*) INTO n
+    FROM listing l
+    JOIN property p USING (property_group_id)
+    JOIN location_city c USING (location_id)
+    WHERE l.distance_km IS NOT NULL AND c.city_id IS NULL;
+    IF n > 0 THEN
+        RAISE EXCEPTION '% listings have a distance but no city', n
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'distance_requires_city';
+    END IF;
+
+    SELECT count(*) INTO n FROM location loc
+    WHERE NOT EXISTS (SELECT 1 FROM location_stats s WHERE s.location_id = loc.location_id);
+    IF n > 0 THEN
+        RAISE EXCEPTION '% locations have no stats', n
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'location_has_stats';
+    END IF;
+END $$;
+
 COMMIT;
