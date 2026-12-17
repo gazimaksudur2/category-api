@@ -209,4 +209,24 @@ BEGIN
     END IF;
 END $$;
 
+CREATE VIEW location_lineage AS
+SELECT loc.location_id, l.*
+FROM location loc
+CROSS JOIN LATERAL (
+    SELECT jsonb_agg(jsonb_build_object(
+               'Name', x.short_name, 'Slug', x.slug, 'Type', x.type,
+               'Display', to_jsonb(string_to_array(x.slug, '/')),
+               'LocationID', x.location_id::text) ORDER BY a.depth) AS crumbs,
+           jsonb_agg(x.location_id::text ORDER BY a.depth) AS ids,
+           min(x.short_name) FILTER (WHERE x.type = 'country') AS country,
+           (array_agg(x.short_name ORDER BY a.depth DESC) FILTER (WHERE x.type = 'state'))[1] AS state,
+           (array_agg(x.short_name ORDER BY a.depth DESC) FILTER (WHERE x.type = 'city'))[1] AS city,
+           (array_agg(x.country_code ORDER BY a.depth DESC)
+               FILTER (WHERE x.country_code IS NOT NULL))[1] AS country_code
+    FROM unnest(string_to_array(loc.path::text, '.')::bigint[])
+         WITH ORDINALITY AS a(id, depth)
+    JOIN location x ON x.location_id = a.id
+) l;
+
+
 COMMIT;
