@@ -198,4 +198,9 @@ DO $$ BEGIN
     RAISE NOTICE 'PASS nearest city is chosen';
 END $$;
 
+SELECT pg_temp.expect_error('country with deep path',
+    $q$INSERT INTO location (location_id, type, name, short_name, slug, path)
+       VALUES (1, 'country', 'x', 'x', 'x', '201.1')$q$,
+    '23514', 'location_root_path');
+    
 ROLLBACK;

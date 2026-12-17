@@ -33,6 +33,7 @@ CREATE TABLE location (
     CONSTRAINT location_lng_range CHECK (lng BETWEEN -180 AND 180),
     CONSTRAINT location_center_complete CHECK ((lat IS NULL) = (lng IS NULL)),
     CONSTRAINT location_parent_by_type CHECK ((type = 'country') = (parent_id IS NULL)),
+    CONSTRAINT location_root_path CHECK ((parent_id IS NULL) = (nlevel(path) = 1)),
     CONSTRAINT location_not_own_parent CHECK (parent_id <> location_id),
     CONSTRAINT location_path_ends_with_self
         CHECK (subpath(path, -1) = text2ltree(location_id::text)),
@@ -228,5 +229,8 @@ CROSS JOIN LATERAL (
     JOIN location x ON x.location_id = a.id
 ) l;
 
+CREATE INDEX location_path_gist ON location USING gist (path);
+CREATE INDEX property_location_idx ON property (location_id);
+CREATE INDEX listing_property_idx ON listing (property_group_id) INCLUDE (listing_id);
 
 COMMIT;
