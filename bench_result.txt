@@ -1,0 +1,198 @@
+CREATE FUNCTION
+   size    | page  | variant |   ms    |   hit   |  disk  | pkey_scan 
+-----------+-------+---------+---------+---------+--------+-----------
+ 1 small   | first | gather  |    0.23 |     121 |      0 | f
+ 1 small   | first | planner |    0.22 |     121 |      0 | f
+ 1 small   | first | walk    | 9437.01 | 5144091 | 121092 | t
+ 1 small   | deep  | gather  |    0.19 |     121 |      0 | f
+ 1 small   | deep  | planner |    0.27 |     121 |      0 | f
+ 1 small   | deep  | walk    | 3057.49 | 2136175 |  49539 | t
+ 2 city    | first | gather  |   10.63 |   10058 |      0 | f
+ 2 city    | first | planner |    7.66 |   10058 |      0 | f
+ 2 city    | first | walk    |   28.26 |   39293 |      0 | t
+ 2 city    | deep  | gather  |   11.33 |   10058 |      0 | f
+ 2 city    | deep  | planner |    6.92 |   10058 |      0 | f
+ 2 city    | deep  | walk    |   53.75 |   61561 |      0 | t
+ 3 country | first | gather  |  639.80 | 1509762 |      0 | f
+ 3 country | first | planner |    1.88 |     299 |      0 | t
+ 3 country | first | walk    |    0.21 |     299 |      0 | t
+ 3 country | deep  | gather  |  597.49 | 1509762 |      0 | f
+ 3 country | deep  | planner |    0.45 |     236 |      0 | t
+ 3 country | deep  | walk    |    0.16 |     236 |      0 | t
+(18 rows)
+
+SET
+INSERT 0 0
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Index Scan using location_slug_key on location (actual time=0.957..0.958 rows=1 loops=1)
+   Index Cond: (slug = 'fake-1'::text)
+   Buffers: shared hit=3 read=4
+ Planning:
+   Buffers: shared hit=26 read=1
+ Planning Time: 0.403 ms
+ Execution Time: 0.976 ms
+(7 rows)
+
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ Nested Loop (actual time=0.351..0.352 rows=1 loops=1)
+   Buffers: shared hit=15 read=1
+   ->  Index Only Scan using location_id_path_key on location loc (actual time=0.264..0.264 rows=1 loops=1)
+         Index Cond: (location_id = '902000001'::bigint)
+         Heap Fetches: 0
+         Buffers: shared hit=2 read=1
+   ->  Aggregate (actual time=0.076..0.077 rows=1 loops=1)
+         Buffers: shared hit=13
+         ->  Sort (actual time=0.023..0.024 rows=3 loops=1)
+               Sort Key: a.depth DESC
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=9
+               ->  Nested Loop (actual time=0.013..0.017 rows=3 loops=1)
+                     Buffers: shared hit=9
+                     ->  Function Scan on unnest a (actual time=0.008..0.008 rows=3 loops=1)
+                     ->  Index Scan using location_id_path_key on location x (actual time=0.002..0.002 rows=1 loops=3)
+                           Index Cond: (location_id = a.id)
+                           Buffers: shared hit=9
+ Planning:
+   Buffers: shared hit=35
+ Planning Time: 0.372 ms
+ Execution Time: 0.391 ms
+(22 rows)
+
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.606..0.607 rows=1 loops=1)
+   Buffers: shared hit=32 read=3
+   ->  Nested Loop (actual time=0.517..0.531 rows=10 loops=1)
+         Buffers: shared hit=30 read=3
+         ->  Index Only Scan using location_nearby_pkey on location_nearby n (actual time=0.508..0.510 rows=10 loops=1)
+               Index Cond: (location_id = '902000001'::bigint)
+               Heap Fetches: 0
+               Buffers: shared read=3
+         ->  Index Scan using location_id_path_key on location x (actual time=0.002..0.002 rows=1 loops=10)
+               Index Cond: (location_id = n.nearby_location_id)
+               Buffers: shared hit=30
+ Planning:
+   Buffers: shared hit=33 read=5
+ Planning Time: 1.087 ms
+ Execution Time: 0.627 ms
+(15 rows)
+
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Index Scan using location_stats_pkey on location_stats (actual time=0.017..0.018 rows=1 loops=1)
+   Index Cond: (location_id = '900000001'::bigint)
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=16 read=1
+ Planning Time: 0.275 ms
+ Execution Time: 0.025 ms
+(7 rows)
+
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=3.084..3.087 rows=21 loops=1)
+   Sort Key: l.listing_id COLLATE "C"
+   Sort Method: quicksort  Memory: 48kB
+   Buffers: shared hit=718 read=2
+   CTE page
+     ->  Limit (actual time=0.026..0.295 rows=21 loops=1)
+           Buffers: shared hit=236
+           ->  Nested Loop (actual time=0.026..0.290 rows=21 loops=1)
+                 Buffers: shared hit=236
+                 ->  Nested Loop (actual time=0.019..0.190 rows=33 loops=1)
+                       Buffers: shared hit=169
+                       ->  Index Scan using listing_pkey on listing l_1 (actual time=0.012..0.045 rows=33 loops=1)
+                             Index Cond: (listing_id > 'SY-e'::text)
+                             Buffers: shared hit=37
+                       ->  Index Scan using property_pkey on property p_1 (actual time=0.004..0.004 rows=1 loops=33)
+                             Index Cond: (property_group_id = l_1.property_group_id)
+                             Buffers: shared hit=132
+                 ->  Memoize (actual time=0.003..0.003 rows=1 loops=33)
+                       Cache Key: p_1.location_id
+                       Cache Mode: logical
+                       Hits: 0  Misses: 33  Evictions: 0  Overflows: 0  Memory Usage: 4kB
+                       Buffers: shared hit=67
+                       ->  Index Only Scan using location_id_path_key on location loc_1 (actual time=0.002..0.002 rows=1 loops=33)
+                             Index Cond: (location_id = p_1.location_id)
+                             Filter: (path <@ '900000001'::ltree)
+                             Rows Removed by Filter: 0
+                             Heap Fetches: 0
+                             Buffers: shared hit=67
+   ->  Nested Loop (actual time=1.116..3.054 rows=21 loops=1)
+         Buffers: shared hit=718 read=2
+         ->  Nested Loop (actual time=0.037..0.439 rows=21 loops=1)
+               Buffers: shared hit=468
+               ->  Nested Loop (actual time=0.035..0.410 rows=21 loops=1)
+                     Buffers: shared hit=425
+                     ->  Nested Loop (actual time=0.032..0.371 rows=21 loops=1)
+                           Buffers: shared hit=341
+                           ->  CTE Scan on page (actual time=0.027..0.303 rows=21 loops=1)
+                                 Buffers: shared hit=236
+                           ->  Index Scan using listing_pkey on listing l (actual time=0.002..0.002 rows=1 loops=21)
+                                 Index Cond: (listing_id = page.listing_id)
+                                 Buffers: shared hit=105
+                     ->  Index Scan using property_pkey on property p (actual time=0.001..0.001 rows=1 loops=21)
+                           Index Cond: (property_group_id = l.property_group_id)
+                           Buffers: shared hit=84
+               ->  Index Only Scan using location_id_path_key on location loc (actual time=0.001..0.001 rows=1 loops=21)
+                     Index Cond: (location_id = p.location_id)
+                     Heap Fetches: 0
+                     Buffers: shared hit=43
+         ->  Aggregate (actual time=0.058..0.058 rows=1 loops=21)
+               Buffers: shared hit=250 read=2
+               ->  Sort (actual time=0.031..0.031 rows=4 loops=21)
+                     Sort Key: a.depth DESC
+                     Sort Method: quicksort  Memory: 25kB
+                     Buffers: shared hit=250 read=2
+                     ->  Nested Loop (actual time=0.006..0.028 rows=4 loops=21)
+                           Buffers: shared hit=250 read=2
+                           ->  Function Scan on unnest a (actual time=0.004..0.004 rows=4 loops=21)
+                           ->  Index Scan using location_id_path_key on location x (actual time=0.006..0.006 rows=1 loops=84)
+                                 Index Cond: (location_id = a.id)
+                                 Buffers: shared hit=250 read=2
+ Planning:
+   Buffers: shared hit=116 read=4
+ Planning Time: 1.653 ms
+ Execution Time: 3.481 ms
+(64 rows)
+
+                                                                                                                                                                                                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                       
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=14.958..15.242 rows=20 loops=1)
+   Group Key: la.listing_id
+   Buffers: shared hit=92 read=105
+   ->  Sort (actual time=14.744..14.750 rows=100 loops=1)
+         Sort Key: la.listing_id COLLATE "C"
+         Sort Method: quicksort  Memory: 33kB
+         Buffers: shared hit=85 read=105
+         ->  Nested Loop (actual time=1.090..14.648 rows=100 loops=1)
+               Buffers: shared hit=85 read=105
+               ->  Bitmap Heap Scan on listing_amenity la (actual time=0.905..14.292 rows=100 loops=1)
+                     Recheck Cond: (listing_id = ANY ('{SY-000004a75be184d93fa9384959e14299,SY-00000e3bca8091f4ee594806aa2104ae,SY-00000f960e439d3652c233f2abd34e6a,SY-00001253e7ff5a4911e7a4fa944dace3,SY-00001555b42eb6dce64e944513656152,SY-00001a6951aef33651e0515424f5b94b,SY-00001aebadaa4225d0b9c4cb6fd40902,SY-00001d6ec9de40963fb1f8739db635f6,SY-00002a4e6e7f2e87ff473d3a2b263301,SY-0000449f9c6b80aafbdf297bfa59291c,SY-000044e2412e2013440edd9e7167403b,SY-000045c7e193076a4f74ee74738a0715,SY-0000463b9fe361e8d192f92a0127da10,SY-00006988f2599257c6df594ba3179d03,SY-00006d8ab4d138f0dc37f2d4023d2bbd,SY-00006eb921106fe34e1d686a71fda223,SY-00006f9dc9ef94297fbc41b313ab7c69,SY-000071f8c35e75246aac1f5d675ddd4d,SY-0000899190433a93ac9ec4db1055ad84,SY-00008c113eb378b1f8ed3968928bd08c}'::text[]))
+                     Heap Blocks: exact=100
+                     Buffers: shared hit=76 read=104
+                     ->  Bitmap Index Scan on listing_amenity_rank_key (actual time=0.738..0.739 rows=100 loops=1)
+                           Index Cond: (listing_id = ANY ('{SY-000004a75be184d93fa9384959e14299,SY-00000e3bca8091f4ee594806aa2104ae,SY-00000f960e439d3652c233f2abd34e6a,SY-00001253e7ff5a4911e7a4fa944dace3,SY-00001555b42eb6dce64e944513656152,SY-00001a6951aef33651e0515424f5b94b,SY-00001aebadaa4225d0b9c4cb6fd40902,SY-00001d6ec9de40963fb1f8739db635f6,SY-00002a4e6e7f2e87ff473d3a2b263301,SY-0000449f9c6b80aafbdf297bfa59291c,SY-000044e2412e2013440edd9e7167403b,SY-000045c7e193076a4f74ee74738a0715,SY-0000463b9fe361e8d192f92a0127da10,SY-00006988f2599257c6df594ba3179d03,SY-00006d8ab4d138f0dc37f2d4023d2bbd,SY-00006eb921106fe34e1d686a71fda223,SY-00006f9dc9ef94297fbc41b313ab7c69,SY-000071f8c35e75246aac1f5d675ddd4d,SY-0000899190433a93ac9ec4db1055ad84,SY-00008c113eb378b1f8ed3968928bd08c}'::text[]))
+                           Buffers: shared hit=76 read=4
+               ->  Memoize (actual time=0.003..0.003 rows=1 loops=100)
+                     Cache Key: la.amenity_id
+                     Cache Mode: logical
+                     Hits: 95  Misses: 5  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                     Buffers: shared hit=9 read=1
+                     ->  Index Scan using amenity_pkey on amenity a (actual time=0.037..0.037 rows=1 loops=5)
+                           Index Cond: (amenity_id = la.amenity_id)
+                           Buffers: shared hit=9 read=1
+ Planning:
+   Buffers: shared hit=130 read=10
+ Planning Time: 2.098 ms
+ Execution Time: 15.289 ms
+(28 rows)
+

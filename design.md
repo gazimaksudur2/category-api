@@ -15,10 +15,9 @@ Data is loaded once and never changed. There are no updates, history, soft delet
 | `queries.sql` | Stats calculation and the six prepared endpoint queries |
 | `seed.sql` | Small fixture based on the demo response |
 | `demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
-| `demo_data_extra.sql` | Additional realistic dummy data (run after `demo_data.sql`) |
 | `demo.sql` | Builds a full response in SQL, standing in for the API server |
 | `tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
-| `volume.sql`, `bench.sql` | Optional performance test |
+| `volume.sql`, `bench.sql`, `compose.perf.yaml` | Optional performance test (section 9) |
 
 ```bash
 docker compose up -d --wait     # start; first start loads everything
@@ -216,5 +215,59 @@ If the importer supplies `property_group_id` values itself, it must advance the 
 
 - **Performance is not measured.** The target of about 1 million properties is untested, and no `EXPLAIN (ANALYZE, BUFFERS)` numbers exist yet.
 - **Country-level pagination is the main risk.** A page needs listings in ID order across a whole subtree, which no single index provides. `bench.sql` compares the planner's plan with two alternatives at first and deep pages.
-- To measure: load `schema.sql` and `volume.sql` into an empty database, run `VACUUM ANALYZE`, then `bench.sql`. Skip `indexes.sql`, as the indexes are now in the schema. Allow a large amount of disk and time.
 - **Demo data is not real.** Hotels, prices and scores are invented. Some full location names in the seed are placeholders.
+
+## 9. Performance test
+
+The test runs in a separate `perf` database, so the demo data is not touched. It creates fake data: 22,110 locations, 1 million properties, about 2.5 million listings and 12.5 million amenity links.
+
+**Requirements:** about 15 GB of free disk and ideally 8 GB of RAM. Run time has not been measured; 10 to 30 minutes is a rough guess. `volume.sql` and `bench.sql` have not yet been run to completion.
+
+### Setup
+
+Create `compose.perf.yaml`:
+
+```yaml
+services:
+  db:
+    shm_size: 1g
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "max_wal_size=4GB"]
+```
+
+With less than 8 GB of RAM, lower `shared_buffers` to `512MB`.
+
+### Run
+
+```bash
+docker compose -f compose.yaml -f compose.perf.yaml up -d --wait
+docker compose exec db createdb -U postgres perf
+docker compose exec db psql -U postgres -d perf -v ON_ERROR_STOP=1 -q -f /work/schema.sql
+docker compose exec db psql -U postgres -d perf -q -f /work/volume.sql
+docker compose exec db psql -U postgres -d perf -c "VACUUM ANALYZE;"
+docker compose exec -T db psql -U postgres -d perf -f /work/bench.sql 2>&1 | tee bench_result.txt
+nproc; free -h
+```
+
+Do not run `indexes.sql`; `schema.sql` already creates those indexes.
+
+### Reading the results
+
+The first table compares three ways to page, for a small location, a city and a country, on the first and a deep page.
+
+| Column | Meaning |
+|---|---|
+| `variant` | `planner` (PostgreSQL chooses), `walk` (read in ID order and filter), `gather` (collect, then sort) |
+| `ms` | Execution time of the second run (warm cache) |
+| `hit`, `disk` | Blocks read from shared buffers and from outside them |
+| `pkey_scan` | Whether the plan used `listing_pkey` |
+
+The `EXPLAIN` output that follows covers the real endpoint queries. Record the results with the machine's CPU and RAM. If no variant is fast enough for a country, decide on a design change before adding any denormalized table or column.
+
+### Cleanup
+
+```bash
+docker compose exec db dropdb -U postgres --if-exists perf
+docker compose up -d --wait     # recreates the container with normal settings
+```
+
+Demo data is kept. If a load fails, it rolls back; drop `perf` and start again. `docker compose down -v` also removes `perf`, but deletes the demo database too, which reloads on the next start.
