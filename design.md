@@ -15,6 +15,7 @@ Data is loaded once and never changed. There are no updates, history, soft delet
 | `queries.sql` | Stats calculation and the six prepared endpoint queries |
 | `seed.sql` | Small fixture based on the demo response |
 | `demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
+| `demo_data_extra.sql` | Additional realistic dummy data (run after `demo_data.sql`) |
 | `demo.sql` | Builds a full response in SQL, standing in for the API server |
 | `tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
 | `volume.sql`, `bench.sql` | Optional performance test |

@@ -1,0 +1,4 @@
+services:
+  db:
+    shm_size: 1g
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "max_wal_size=4GB"]
