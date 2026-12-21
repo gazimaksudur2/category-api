@@ -12,7 +12,7 @@ PostgreSQL 16 schema and local demo data for a future read-only category details
 docker compose up -d --wait db
 ```
 
-On the first start, `db/init.sh` loads the schema and demo data into the `category` database. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
+On the first start, `db/init.sh` loads the schema and demo data, including synthetic Turkey properties and listings, into the `category` database. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
 
 The database is available on `localhost:5433`. The password in `compose.yaml` is for local development only.
 
@@ -21,6 +21,13 @@ To print a sample response:
 ```sh
 docker compose exec db psql -U postgres -d category -q -tA \
   -v slug=japan:tokyo -v limit=2 -f /work/demo.sql
+```
+
+To print a sample response for Turkey:
+
+```sh
+docker compose exec db psql -U postgres -d category -q -tA \
+  -v slug=turkey -v limit=2 -f /work/demo.sql
 ```
 
 To stop the database and keep its data:
