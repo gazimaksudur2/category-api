@@ -41,6 +41,6 @@ INSERT INTO listing_amenity VALUES
  ('BC-57332', 27, 1), ('BC-57332', 10, 2), ('BC-57332', 2, 3), ('BC-57332', 15, 4),
  ('BC-57332', 1, NULL), ('EX-00001', 10, 1);
 
-\ir queries.sql
+\ir ../queries.sql
 SELECT check_import();
 COMMIT;

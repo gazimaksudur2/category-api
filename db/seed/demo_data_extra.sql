@@ -217,6 +217,6 @@ SELECT setval(pg_get_serial_sequence('property', 'property_group_id')::regclass,
               (SELECT max(property_group_id) FROM property), true);
 
 DELETE FROM location_stats;
-\ir queries.sql
+\ir ../queries.sql
 SELECT check_import();
 COMMIT;

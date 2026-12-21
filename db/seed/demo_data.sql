@@ -124,7 +124,7 @@ FROM (
 ) s;
 
 DELETE FROM location_stats;
-\ir queries.sql
+\ir ../queries.sql
 SELECT check_import();
 
 SELECT (SELECT count(*) FROM location) AS locations,

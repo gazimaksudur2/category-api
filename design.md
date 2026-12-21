@@ -10,14 +10,15 @@ Data is loaded once and never changed. There are no updates, history, soft delet
 
 | File | Purpose |
 |---|---|
-| `compose.yaml`, `init.sh` | Local PostgreSQL that loads the schema and data on first start |
-| `schema.sql` | Extension, tables, constraints, indexes, views and `check_import()` |
-| `queries.sql` | Stats calculation and the six prepared endpoint queries |
-| `seed.sql` | Small fixture based on the demo response |
-| `demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
-| `demo.sql` | Builds a full response in SQL, standing in for the API server |
-| `tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
-| `volume.sql`, `bench.sql`, `compose.perf.yaml` | Optional performance test (section 9) |
+| `compose.yaml`, `db/init.sh` | Local PostgreSQL that loads the schema and data on first start |
+| `db/schema.sql` | Extension, tables, constraints, indexes, views and `check_import()` |
+| `db/queries.sql` | Stats calculation and the six prepared endpoint queries |
+| `db/seed/seed.sql` | Small fixture based on the demo response |
+| `db/seed/demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
+| `db/seed/demo_data_extra.sql` | Additional demo locations and listings |
+| `db/demo.sql` | Builds a full response in SQL, standing in for the API server |
+| `db/tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
+| `db/perf/volume.sql`, `db/perf/bench.sql`, `db/perf/bench_result.txt`, `compose.perf.yaml` | Optional performance test and recorded output (section 9) |
 
 ```bash
 docker compose up -d --wait     # start; first start loads everything
@@ -143,7 +144,7 @@ Which indexes PostgreSQL actually picks depends on data size. On the small demo 
 
 The extra row in step 3 shows whether another page exists. If it does, return `limit` items and set `NextCursor` to the last returned ID. IDs compare byte by byte (`COLLATE "C"`). Order has no business meaning.
 
-Set the session time zone to UTC. `demo.sql` always returns items, so it does not show the `items=0` case.
+Set the session time zone to UTC. `db/demo.sql` always returns items, so it does not show the `items=0` case.
 
 ## 6. Response fields
 
@@ -205,7 +206,7 @@ The import pipeline is not built. It must:
 4. Skip known faults, such as the Pacifica neighborhood in San Francisco's nearby list.
 5. Treat two listings as one property when normalized names match and they are within 100 m.
 6. Insert amenities, properties, listings and listing amenities.
-7. Run the stats statement at the top of `queries.sql`.
+7. Run the stats statement at the top of `db/queries.sql`.
 8. Run `check_import()`.
 9. Reject and log records that break a constraint. Do not silently repair them.
 
@@ -213,28 +214,17 @@ If the importer supplies `property_group_id` values itself, it must advance the 
 
 ## 8. Status and limitations
 
-- **Performance is not measured.** The target of about 1 million properties is untested, and no `EXPLAIN (ANALYZE, BUFFERS)` numbers exist yet.
-- **Country-level pagination is the main risk.** A page needs listings in ID order across a whole subtree, which no single index provides. `bench.sql` compares the planner's plan with two alternatives at first and deep pages.
+- **Performance results are indicative only.** `db/perf/bench_result.txt` contains a run with `EXPLAIN (ANALYZE, BUFFERS)` output, but does not record the machine details or measure concurrent API traffic.
+- **Country-level pagination is the main risk.** A page needs listings in ID order across a whole subtree, which no single index provides. `db/perf/bench.sql` compares the planner's plan with two alternatives at first and deep pages.
 - **Demo data is not real.** Hotels, prices and scores are invented. Some full location names in the seed are placeholders.
 
 ## 9. Performance test
 
 The test runs in a separate `perf` database, so the demo data is not touched. It creates fake data: 22,110 locations, 1 million properties, about 2.5 million listings and 12.5 million amenity links.
 
-**Requirements:** about 15 GB of free disk and ideally 8 GB of RAM. Run time has not been measured; 10 to 30 minutes is a rough guess. `volume.sql` and `bench.sql` have not yet been run to completion.
+**Requirements:** about 15 GB of free disk and ideally 8 GB of RAM.
 
-### Setup
-
-Create `compose.perf.yaml`:
-
-```yaml
-services:
-  db:
-    shm_size: 1g
-    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "max_wal_size=4GB"]
-```
-
-With less than 8 GB of RAM, lower `shared_buffers` to `512MB`.
+The existing `compose.perf.yaml` override sets `shared_buffers` to `512MB`.
 
 ### Run
 
@@ -242,17 +232,15 @@ With less than 8 GB of RAM, lower `shared_buffers` to `512MB`.
 docker compose -f compose.yaml -f compose.perf.yaml up -d --wait
 docker compose exec db createdb -U postgres perf
 docker compose exec db psql -U postgres -d perf -v ON_ERROR_STOP=1 -q -f /work/schema.sql
-docker compose exec db psql -U postgres -d perf -q -f /work/volume.sql
+docker compose exec db psql -U postgres -d perf -q -f /work/perf/volume.sql
 docker compose exec db psql -U postgres -d perf -c "VACUUM ANALYZE;"
-docker compose exec -T db psql -U postgres -d perf -f /work/bench.sql 2>&1 | tee bench_result.txt
 nproc; free -h
+docker compose exec -T db psql -U postgres -d perf -f /work/perf/bench.sql 2>&1 | tee db/perf/bench_result.txt
 ```
-
-Do not run `indexes.sql`; `schema.sql` already creates those indexes.
 
 ### Reading the results
 
-The first table compares three ways to page, for a small location, a city and a country, on the first and a deep page.
+The recorded output compares three ways to page, for a small location, a city and a country, on the first and a deep page.
 
 | Column | Meaning |
 |---|---|

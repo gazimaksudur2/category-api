@@ -39,7 +39,7 @@ CROSS JOIN LATERAL pg_temp.bench(format(v.sql, l.path, c.after_id)) b
 ORDER BY 1, 2 DESC, 3;
 
 -- Real endpoint queries
-\ir queries.sql
+\ir ../queries.sql
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE get_location('fake-1');
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE get_ancestors(902000001);
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE get_nearby(902000001);

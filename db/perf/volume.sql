@@ -49,6 +49,6 @@ SELECT listing_id, 9000+a, CASE WHEN a <= 4 THEN a END
 FROM listing CROSS JOIN generate_series(1,5) a;
 
 ANALYZE;
-\ir queries.sql
+\ir ../queries.sql
 SELECT check_import();
 COMMIT;
