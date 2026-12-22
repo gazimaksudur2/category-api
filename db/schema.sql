@@ -100,6 +100,7 @@ CREATE TABLE listing (
     occupancy             integer,
     room_size_sqft        numeric,
     eco_friendly          boolean,
+    pet_friendly          boolean,
     feature_image         text,
     partner_property_type text,
     updated_at            timestamptz,
@@ -121,6 +122,16 @@ CREATE TABLE listing (
     CONSTRAINT listing_star_rating_range CHECK (star_rating BETWEEN 0 AND 5),
     CONSTRAINT listing_counts_not_negative CHECK (
         review_count >= 0 AND bedrooms >= 0 AND bathrooms >= 0 AND occupancy >= 0)
+);
+
+CREATE TABLE listing_availability (
+    listing_id text    COLLATE "C" NOT NULL,
+    stay_date  date    NOT NULL,
+    available  boolean NOT NULL,
+
+    CONSTRAINT listing_availability_pkey PRIMARY KEY (listing_id, stay_date),
+    CONSTRAINT listing_availability_listing_fk FOREIGN KEY (listing_id)
+        REFERENCES listing (listing_id)
 );
 
 CREATE TABLE listing_amenity (
@@ -232,5 +243,7 @@ CROSS JOIN LATERAL (
 CREATE INDEX location_path_gist ON location USING gist (path);
 CREATE INDEX property_location_idx ON property (location_id);
 CREATE INDEX listing_property_idx ON listing (property_group_id) INCLUDE (listing_id);
+CREATE INDEX listing_availability_date_idx ON listing_availability (stay_date, listing_id)
+    WHERE available;
 
 COMMIT;

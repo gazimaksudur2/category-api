@@ -101,6 +101,7 @@ type Property struct {
 	StarRating         *json.Number      `json:"StarRating,omitempty"`
 	RoomSize           *json.Number      `json:"RoomSize,omitempty"`
 	EcoFriendly        *bool             `json:"EcoFriendly,omitempty"`
+	PetFriendly        *bool             `json:"PetFriendly,omitempty"`
 	FeatureImage       *string           `json:"FeatureImage,omitempty"`
 	UpdatedAt          *string           `json:"UpdatedAt,omitempty"`
 }

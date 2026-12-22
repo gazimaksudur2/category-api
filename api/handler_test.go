@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -38,6 +39,14 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 		{name: "missing key", target: "/v1/category/details/usa", want: http.StatusUnauthorized},
 		{name: "bad key", target: "/v1/category/details/usa", key: "wrong", want: http.StatusUnauthorized},
 		{name: "bad items", target: "/v1/category/details/usa?items=2", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid pet filter", target: "/v1/category/details/usa?pet_friendly=yes", key: "test-key", want: http.StatusBadRequest},
+		{name: "incomplete dates", target: "/v1/category/details/usa?check_in=2026-12-24", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid dates", target: "/v1/category/details/usa?check_in=2026-12-26&check_out=2026-12-24", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid guests", target: "/v1/category/details/usa?guests=0", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid price", target: "/v1/category/details/usa?min_price=-1", key: "test-key", want: http.StatusBadRequest},
+		{name: "min price over max", target: "/v1/category/details/usa?min_price=200&max_price=100", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid amenity", target: "/v1/category/details/usa?amenities=1,nope", key: "test-key", want: http.StatusBadRequest},
+		{name: "duplicate amenity", target: "/v1/category/details/usa?amenities=1,1", key: "test-key", want: http.StatusBadRequest},
 		{name: "zero limit", target: "/v1/category/details/usa?limit=0", key: "test-key", want: http.StatusBadRequest},
 		{name: "large limit", target: "/v1/category/details/usa?limit=101", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid limit", target: "/v1/category/details/usa?limit=abc", key: "test-key", want: http.StatusBadRequest},
@@ -59,6 +68,31 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 				t.Fatalf("Content-Type = %q, want application/json", recorder.Header().Get("Content-Type"))
 			}
 		})
+	}
+}
+
+func TestParseListingFilters(t *testing.T) {
+	query := url.Values{
+		"pet_friendly": {"true"},
+		"eco_friendly": {"false"},
+		"check_in":     {"2026-12-24"},
+		"check_out":    {"2026-12-26"},
+		"guests":       {"3"},
+		"min_price":    {"10.50"},
+		"max_price":    {"200"},
+		"amenities":    {"2,27"},
+	}
+	filters, err := parseFilters(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filters.active() || filters.petFriendly == nil || !*filters.petFriendly ||
+		filters.ecoFriendly == nil || *filters.ecoFriendly || filters.guests == nil ||
+		*filters.guests != 3 || len(filters.amenities) != 2 || filters.amenities[1] != 27 {
+		t.Fatalf("unexpected parsed filters: %+v", filters)
+	}
+	if got := filters.checkOut.Sub(*filters.checkIn).Hours(); got != 48 {
+		t.Fatalf("stay duration = %v hours, want 48", got)
 	}
 }
 
@@ -236,5 +270,56 @@ func TestUnknownLocationReturnsNotFound(t *testing.T) {
 	}
 	if body["error"] == "" || strings.Contains(body["error"], "not-a-location") {
 		t.Fatalf("unexpected error body: %s", fmt.Sprint(body))
+	}
+}
+
+func TestDetailsFiltersSeededListings(t *testing.T) {
+	pool := integrationPool(t)
+	handler := newHandler(pool, "test-key")
+	target := "/v1/category/details/usa:california:san-francisco?items=1&pet_friendly=true&eco_friendly=true&check_in=2026-12-24&check_out=2026-12-26&guests=2&min_price=150&max_price=165&amenities=10,27"
+	request := httptest.NewRequest(
+		http.MethodGet,
+		target,
+		nil,
+	)
+	request.Header.Set("x-api-key", "test-key")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", recorder.Code, recorder.Body)
+	}
+	var body struct {
+		Result struct {
+			Count int64  `json:"Count"`
+			Items []Item `json:"Items"`
+		} `json:"Result"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Result.Count != 1 || len(body.Result.Items) != 1 {
+		t.Fatalf("filtered Count/Items = %d/%d, want 1/1", body.Result.Count, len(body.Result.Items))
+	}
+	item := body.Result.Items[0]
+	if item.ID != "BC-57332" || item.Property.PetFriendly == nil || !*item.Property.PetFriendly {
+		t.Fatalf("unexpected filtered listing: %+v", item)
+	}
+
+	request = httptest.NewRequest(
+		http.MethodGet,
+		"/v1/category/details/usa:california:san-francisco?items=1&check_in=2026-12-24&check_out=2026-12-28",
+		nil,
+	)
+	request.Header.Set("x-api-key", "test-key")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("availability status = %d, want 200; body: %s", recorder.Code, recorder.Body)
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Result.Count != 0 || len(body.Result.Items) != 0 {
+		t.Fatalf("missing-night Count/Items = %d/%d, want 0/0", body.Result.Count, len(body.Result.Items))
 	}
 }

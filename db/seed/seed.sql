@@ -24,18 +24,22 @@ INSERT INTO amenity VALUES (1, 'Air Conditioner'), (2, 'Balcony/Terrace'),
 
 INSERT INTO listing (listing_id, property_group_id, feed, partner_id, name, slug, property_type,
     lat, lng, price, partner_url, display_address, distance_km, review_score, review_count,
-    star_rating, bedrooms, bathrooms, occupancy, room_size_sqft, eco_friendly, feature_image,
+    star_rating, bedrooms, bathrooms, occupancy, room_size_sqft, eco_friendly, pet_friendly, feature_image,
     partner_property_type, updated_at)
 VALUES
  ('BC-57332', 123, 11, '57332', 'Hotel Zoe Fisherman''s Wharf', 'hotel-zoe-fisherman-s-wharf',
   'Hotel', 37.806415, -122.414234, 160.28,
   'https://www.booking.com/hotel/us/zoe-fishermanswharf.html?aid=affiliate_id',
-  'San Francisco, CA, USA', 2.90, 8.4, 1203, 4, 11, 11, 34, 316.07, true, 'sample-image-key',
+  'San Francisco, CA, USA', 2.90, 8.4, 1203, 4, 11, 11, 34, 316.07, true, true, 'sample-image-key',
   'Hotels', '2026-12-10T16:10:25.373762+00:00'),
  ('EX-00001', 123, 12, '00001', 'Hotel Zoe Fisherman''s Wharf', 'hotel-zoe-fisherman-s-wharf',
   'Hotel', 37.806420, -122.414230, 171.5, 'https://example.com/partner-listing',
-  'San Francisco, CA, USA', 2.90, 8.2, 640, 4, 11, 11, 34, 316.07, true, 'sample-image-key-2',
+  'San Francisco, CA, USA', 2.90, 8.2, 640, 4, 11, 11, 34, 316.07, true, false, 'sample-image-key-2',
   'Hotels', '2026-12-10T16:10:25+00:00');
+
+INSERT INTO listing_availability (listing_id, stay_date, available)
+SELECT 'BC-57332', stay_date::date, true
+FROM generate_series('2026-12-24'::date, '2026-12-26'::date, interval '1 day') stay_date;
 
 INSERT INTO listing_amenity VALUES
  ('BC-57332', 27, 1), ('BC-57332', 10, 2), ('BC-57332', 2, 3), ('BC-57332', 15, 4),

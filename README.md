@@ -1,6 +1,6 @@
-# Category Details Database
+# Category Details API
 
-PostgreSQL 16 schema and local demo data for a future read-only category details API. The Go API is not part of this project yet. See [design.md](./design.md) for the schema, query behavior, response shape, and optional performance test.
+Read-only category details API backed by PostgreSQL 16. The API returns location metadata and optionally a paginated list of property listings, with filters for pet policy, eco-friendliness, dates, guests, price, and amenities. See [design.md](./design.md) for the database and performance design.
 
 ## Requirements
 
@@ -13,6 +13,15 @@ docker compose up -d --wait db
 ```
 
 On the first start, `db/init.sh` loads the schema and demo data, including synthetic Turkey properties and listings, into the `category` database. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
+
+For an existing database created before the listing filters were added, apply the migration before starting the new API:
+
+```sh
+docker compose exec -T db psql -U postgres -d category \
+  -v ON_ERROR_STOP=1 -f /work/migrations/001_listing_filters.sql
+```
+
+The migration adds filter storage but does not invent pet policies or availability. Until the source import populates those values, pet and stay-date filters will only match records with known, affirmative data.
 
 The database is available on `localhost:5433`. The password in `compose.yaml` is for local development only.
 
@@ -46,14 +55,127 @@ Set a local development API key when starting the API and database:
 API_KEY=development-only docker compose up -d --build --wait
 ```
 
-The API listens on `localhost:8080` by default. `DATABASE_URL` can override the Compose default; for Compose, use `db` as the database hostname. `LISTEN_ADDR` defaults to `:8080`.
+The API listens on port `8080` inside its container; Compose exposes it on `localhost:8000`. When running the Go binary directly, `LISTEN_ADDR` defaults to `:8080`. `DATABASE_URL` can override the Compose default; for Compose, use `db` as the database hostname.
 
 ```sh
 curl -H "x-api-key: development-only" \
-  "http://localhost:8080/v1/category/details/japan:tokyo?items=1&limit=2"
+  "http://localhost:8000/v1/category/details/japan:tokyo?items=1&limit=2"
 ```
 
 To run the API directly with Go instead of Compose, set `DATABASE_URL` to the database's host URL, set `API_KEY`, then run `go run .` from `api/`.
+
+## API reference
+
+### `GET /v1/category/details/{location}`
+
+Returns the requested location's metadata and aggregate listing statistics. Set `items=1` to include property listings; otherwise the `Items` field is omitted. Location slugs use colons in the URL in place of their stored slash separators (for example, `usa:california:san-francisco`).
+
+**Authentication:** send the configured API key in the `x-api-key` header. Missing or incorrect keys return `401`.
+
+#### Query parameters
+
+All parameters are optional unless stated. Listings are filtered before pagination. Filters are applied together (logical AND). `Count` is the number of matches when `items=1` and at least one filter is supplied; without filters it is the existing location-wide listing count. Filters do not change the location metadata or average rating.
+
+| Parameter | Format / range | Behavior |
+|---|---|---|
+| `items` | `0`, `1`, `false`, `true` | Default `0`. Set to `1` or `true` to include listing results. |
+| `limit` | Integer `1`–`100` | Page size; default `20`. |
+| `cursor` | Listing ID, max 100 bytes | Continue after the returned `NextCursor`; omit for the first page. |
+| `pet_friendly` | `true` or `false` | Match listings with the requested pet policy. |
+| `eco_friendly` | `true` or `false` | Match listings with the requested eco-friendly value. |
+| `check_in` | `YYYY-MM-DD` | First night of stay; must be supplied with `check_out`. |
+| `check_out` | `YYYY-MM-DD` | Checkout date (exclusive); must be after `check_in`. |
+| `guests` | Integer `1`–`50` | Require listing occupancy to be at least this value. |
+| `min_price` | Non-negative decimal | Inclusive minimum nightly price. |
+| `max_price` | Non-negative decimal | Inclusive maximum nightly price. |
+| `amenities` | Comma-separated positive amenity IDs, max 100 | A listing must have **all** selected amenities. IDs come from `amenity`. |
+
+Prices use the database's existing **USD per night** values. This endpoint does not convert currency; a client showing ৳ must convert the API's price values and filter bounds consistently.
+
+Date filters require complete per-night records in `listing_availability` for every night from check-in through the night before checkout. A listing is returned only when every requested night has `available = true`; a missing nightly record is treated as unavailable. Availability and pet-policy data must be populated by the upstream data import.
+
+#### Example request
+
+```sh
+curl -G "http://localhost:8080/v1/category/details/usa:california:san-francisco" \
+  -H "x-api-key: development-only" \
+  --data-urlencode "items=1" \
+  --data-urlencode "limit=20" \
+  --data-urlencode "pet_friendly=true" \
+  --data-urlencode "eco_friendly=true" \
+  --data-urlencode "check_in=2026-12-24" \
+  --data-urlencode "check_out=2026-12-26" \
+  --data-urlencode "guests=2" \
+  --data-urlencode "min_price=100" \
+  --data-urlencode "max_price=250" \
+  --data-urlencode "amenities=10,27"
+```
+
+#### Response
+
+Successful requests return `200 application/json`. The existing top-level response shape is:
+
+```json
+{
+  "GeoInfo": {
+    "LocationID": "178305",
+    "LocationSlug": "usa/california/san-francisco",
+    "LocationType": "city",
+    "Name": "San Francisco, California, USA",
+    "ShortName": "San Francisco",
+    "Lat": "37.7874",
+    "Lng": "-122.4082",
+    "Center": { "Type": "Point", "Coordinates": [-122.4082, 37.7874] },
+    "Display": ["usa", "california", "san-francisco"],
+    "Breadcrumbs": [],
+    "Ancestors": ["201", "206", "178305"],
+    "Country": "USA",
+    "CountryCode": "US",
+    "LocationList": { "Regions": [], "Cities": [], "Neighborhoods": [] }
+  },
+  "Result": {
+    "Count": 1,
+    "Items": [
+      {
+        "ID": "BC-57332",
+        "PropertyGroupID": "PG-000123",
+        "Feed": 11,
+        "GeoInfo": {
+          "Categories": [],
+          "LocationID": "800128",
+          "City": "San Francisco",
+          "Country": "USA"
+        },
+        "Property": {
+          "PropertyName": "Hotel Zoe Fisherman's Wharf",
+          "PropertySlug": "hotel-zoe-fisherman-s-wharf",
+          "PropertyType": "Hotel",
+          "Amenities": { "10": "Parking", "27": "EV Charge Station" },
+          "Price": 160.28,
+          "EcoFriendly": true,
+          "PetFriendly": true
+        },
+        "Partner": { "URL": "https://example.com/property" }
+      }
+    ],
+    "AverageRating": 8.3,
+    "UpdatedAt": "2026-12-10T16:10:25Z"
+  }
+}
+```
+
+The sample is abbreviated: breadcrumb and listing category arrays may contain entries, and optional fields are omitted when not available. `NextCursor` appears only when another page exists. Each listing's `Property` includes `PetFriendly` when the source has provided a value. `Items` is omitted when `items=0`; with `items=1`, it is always an array, including when empty. `GeoInfo` and response field definitions are described in [design.md](./design.md).
+
+#### Errors
+
+Errors use JSON: `{"error":"message"}`.
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Invalid filter, `items`, `limit`, or cursor. |
+| `401 Unauthorized` | Missing or invalid `x-api-key`. |
+| `404 Not Found` | Unknown location slug. |
+| `500 Internal Server Error` | Database or response encoding failure. |
 
 ## Run the SQL tests
 
@@ -71,8 +193,10 @@ docker compose exec db dropdb -U postgres scratch
 ## Repository layout
 
 - `db/schema.sql`, `db/queries.sql`: database schema and endpoint queries
+- `db/migrations/`: upgrade scripts for existing database volumes
 - `db/seed/`: small fixture and larger demo datasets
 - `db/tests.sql`: schema and constraint tests
 - `db/perf/`: optional synthetic-data benchmark and recorded output
 - `compose.yaml`, `compose.perf.yaml`: local database and optional performance settings
+- `api/`: Go HTTP API and tests
 - `design.md`: detailed design and operating notes

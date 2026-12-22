@@ -127,7 +127,57 @@ func (s store) stats(ctx context.Context, locationID int64) (Result, error) {
 	return result, nil
 }
 
-func (s store) page(ctx context.Context, path, cursor string, limit int) ([]Item, error) {
+const listingFilterSQL = `
+		AND ($3::boolean IS NULL OR l.pet_friendly = $3)
+		AND ($4::boolean IS NULL OR l.eco_friendly = $4)
+		AND ($5::date IS NULL OR NOT EXISTS (
+			SELECT 1
+			FROM generate_series($5::date, $6::date - 1, interval '1 day') requested(day)
+			WHERE NOT EXISTS (
+				SELECT 1 FROM listing_availability av
+				WHERE av.listing_id = l.listing_id
+				  AND av.stay_date = requested.day::date
+				  AND av.available
+			)
+		))
+		AND ($7::integer IS NULL OR l.occupancy >= $7)
+		AND ($8::numeric IS NULL OR l.price >= $8)
+		AND ($9::numeric IS NULL OR l.price <= $9)
+		AND NOT EXISTS (
+			SELECT 1 FROM unnest($10::integer[]) selected(amenity_id)
+			WHERE NOT EXISTS (
+				SELECT 1 FROM listing_amenity la
+				WHERE la.listing_id = l.listing_id
+				  AND la.amenity_id = selected.amenity_id
+			)
+		)`
+
+func filterArgs(filters listingFilters) []any {
+	var checkIn, checkOut *time.Time
+	if filters.checkIn != nil {
+		checkIn, checkOut = filters.checkIn, filters.checkOut
+	}
+	return []any{
+		filters.petFriendly, filters.ecoFriendly, checkIn, checkOut,
+		filters.guests, filters.minPrice, filters.maxPrice, filters.amenities,
+	}
+}
+
+func (s store) matchingCount(ctx context.Context, path string, filters listingFilters) (int64, error) {
+	args := append([]any{path, ""}, filterArgs(filters)...)
+	var count int64
+	err := s.db.QueryRow(ctx, `
+		SELECT count(*)
+		FROM listing l
+		JOIN property p USING (property_group_id)
+		JOIN location loc ON loc.location_id = p.location_id
+		WHERE loc.path <@ $1::text::ltree AND l.listing_id > $2`+listingFilterSQL, args...).Scan(&count)
+	return count, err
+}
+
+func (s store) page(ctx context.Context, path, cursor string, limit int, filters listingFilters) ([]Item, error) {
+	args := append([]any{path, cursor}, filterArgs(filters)...)
+	args = append(args, limit)
 	rows, err := s.db.Query(ctx, `
 		SELECT l.listing_id,
 		       'PG-' || lpad(p.property_group_id::text,
@@ -139,14 +189,15 @@ func (s store) page(ctx context.Context, path, cursor string, limit int) ([]Item
 		       l.name, l.slug, l.property_type,
 		       l.bedrooms, l.bathrooms, l.review_count, l.occupancy,
 		       l.price::text, l.review_score::text, l.star_rating::text,
-		       l.room_size_sqft::text, l.eco_friendly, l.feature_image, l.updated_at,
+		       l.room_size_sqft::text, l.eco_friendly, l.pet_friendly,
+		       l.feature_image, l.updated_at,
 		       l.partner_property_type, l.partner_url
 		FROM listing l
 		JOIN property p USING (property_group_id)
 		JOIN location loc ON loc.location_id = p.location_id
-		WHERE loc.path <@ $1::text::ltree AND l.listing_id > $2
+		WHERE loc.path <@ $1::text::ltree AND l.listing_id > $2`+listingFilterSQL+`
 		ORDER BY l.listing_id
-		LIMIT $3`, path, cursor, limit)
+		LIMIT $11`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +210,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int) ([]Item
 		var bedrooms, bathrooms, reviews, occupancy *int
 		var price string
 		var reviewScore, starRating, roomSize *string
-		var ecoFriendly *bool
+		var ecoFriendly, petFriendly *bool
 		var featureImage, partnerPropertyType *string
 		var updatedAt *time.Time
 		if err := rows.Scan(
@@ -168,7 +219,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int) ([]Item
 			&item.Property.PropertySlug, &item.Property.PropertyType,
 			&bedrooms, &bathrooms, &reviews, &occupancy,
 			&price, &reviewScore, &starRating, &roomSize, &ecoFriendly,
-			&featureImage, &updatedAt, &partnerPropertyType, &item.Partner.URL,
+			&petFriendly, &featureImage, &updatedAt, &partnerPropertyType, &item.Partner.URL,
 		); err != nil {
 			return nil, err
 		}
@@ -185,6 +236,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int) ([]Item
 		item.Property.StarRating = jsonNumber(starRating)
 		item.Property.RoomSize = jsonNumber(roomSize)
 		item.Property.EcoFriendly = ecoFriendly
+		item.Property.PetFriendly = petFriendly
 		item.Property.FeatureImage = featureImage
 		item.Partner.PropertyType = partnerPropertyType
 		if bedrooms != nil || bathrooms != nil || reviews != nil || occupancy != nil {

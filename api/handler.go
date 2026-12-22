@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,7 +21,19 @@ const (
 	requestTimeout = 5 * time.Second
 	maxSlugBytes   = 512
 	maxCursorBytes = 100
+	maxAmenityIDs  = 100
 )
+
+type listingFilters struct {
+	petFriendly *bool
+	ecoFriendly *bool
+	checkIn     *time.Time
+	checkOut    *time.Time
+	guests      *int
+	minPrice    *string
+	maxPrice    *string
+	amenities   []int32
+}
 
 type api struct {
 	store store
@@ -68,6 +81,11 @@ func (a api) details(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid cursor")
 		return
 	}
+	filters, err := parseFilters(query)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	rawSlug := r.PathValue("location")
 	if len(rawSlug) > maxSlugBytes || !validText(rawSlug) || strings.Contains(rawSlug, "/") {
@@ -78,7 +96,7 @@ func (a api) details(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
-	response, err := a.build(ctx, slug, withItems, cursor, limit)
+	response, err := a.build(ctx, slug, withItems, cursor, limit, filters)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "unknown location")
 		return
@@ -98,6 +116,116 @@ func (a api) details(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(append(body, '\n')); err != nil {
 		log.Printf("write response for %s: %v", r.URL.Path, err)
 	}
+}
+
+func parseFilters(query mapQuery) (listingFilters, error) {
+	var filters listingFilters
+	var err error
+	if filters.petFriendly, err = parseOptionalBool(query.Get("pet_friendly"), "pet_friendly"); err != nil {
+		return listingFilters{}, err
+	}
+	if filters.ecoFriendly, err = parseOptionalBool(query.Get("eco_friendly"), "eco_friendly"); err != nil {
+		return listingFilters{}, err
+	}
+
+	checkInValue, checkOutValue := query.Get("check_in"), query.Get("check_out")
+	if (checkInValue == "") != (checkOutValue == "") {
+		return listingFilters{}, errors.New("check_in and check_out must be provided together")
+	}
+	if checkInValue != "" {
+		checkIn, err := time.Parse("2006-01-02", checkInValue)
+		if err != nil {
+			return listingFilters{}, errors.New("check_in and check_out must use YYYY-MM-DD")
+		}
+		checkOut, err := time.Parse("2006-01-02", checkOutValue)
+		if err != nil {
+			return listingFilters{}, errors.New("check_in and check_out must use YYYY-MM-DD")
+		}
+		if !checkOut.After(checkIn) {
+			return listingFilters{}, errors.New("check_out must be after check_in")
+		}
+		filters.checkIn, filters.checkOut = &checkIn, &checkOut
+	}
+
+	if value := query.Get("guests"); value != "" {
+		guests, err := strconv.Atoi(value)
+		if err != nil || guests < 1 || guests > 50 {
+			return listingFilters{}, errors.New("guests must be 1 to 50")
+		}
+		filters.guests = &guests
+	}
+	if filters.minPrice, err = parsePrice(query.Get("min_price"), "min_price"); err != nil {
+		return listingFilters{}, err
+	}
+	if filters.maxPrice, err = parsePrice(query.Get("max_price"), "max_price"); err != nil {
+		return listingFilters{}, err
+	}
+	if filters.minPrice != nil && filters.maxPrice != nil {
+		minimum, _ := strconv.ParseFloat(*filters.minPrice, 64)
+		maximum, _ := strconv.ParseFloat(*filters.maxPrice, 64)
+		if minimum > maximum {
+			return listingFilters{}, errors.New("min_price must not exceed max_price")
+		}
+	}
+	if value := query.Get("amenities"); value != "" {
+		parts := strings.Split(value, ",")
+		if len(parts) > maxAmenityIDs {
+			return listingFilters{}, errors.New("amenities must contain at most 100 IDs")
+		}
+		seen := make(map[int32]struct{}, len(parts))
+		for _, part := range parts {
+			id, err := strconv.ParseInt(part, 10, 32)
+			if err != nil || id < 1 {
+				return listingFilters{}, errors.New("amenities must be comma-separated positive IDs")
+			}
+			amenityID := int32(id)
+			if _, exists := seen[amenityID]; exists {
+				return listingFilters{}, errors.New("amenities must not contain duplicate IDs")
+			}
+			seen[amenityID] = struct{}{}
+			filters.amenities = append(filters.amenities, amenityID)
+		}
+	}
+	return filters, nil
+}
+
+func (f listingFilters) active() bool {
+	return f.petFriendly != nil || f.ecoFriendly != nil || f.checkIn != nil ||
+		f.guests != nil || f.minPrice != nil || f.maxPrice != nil || len(f.amenities) > 0
+}
+
+type mapQuery interface {
+	Get(string) string
+}
+
+func parseOptionalBool(value, name string) (*bool, error) {
+	if value == "" {
+		return nil, nil
+	}
+	var parsed bool
+	switch value {
+	case "true":
+		parsed = true
+	case "false":
+		parsed = false
+	default:
+		return nil, errors.New(name + " must be true or false")
+	}
+	return &parsed, nil
+}
+
+func parsePrice(value, name string) (*string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	if len(value) > 64 {
+		return nil, errors.New(name + " must be a non-negative number")
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 {
+		return nil, errors.New(name + " must be a non-negative number")
+	}
+	return &value, nil
 }
 
 func parseItems(value string) (bool, error) {
@@ -122,7 +250,7 @@ func parseLimit(value string) (int, error) {
 	return limit, nil
 }
 
-func (a api) build(ctx context.Context, slug string, withItems bool, cursor string, limit int) (Response, error) {
+func (a api) build(ctx context.Context, slug string, withItems bool, cursor string, limit int, filters listingFilters) (Response, error) {
 	loc, err := a.store.location(ctx, slug)
 	if err != nil {
 		return Response{}, err
@@ -181,7 +309,14 @@ func (a api) build(ctx context.Context, slug string, withItems bool, cursor stri
 		return response, nil
 	}
 
-	items, err := a.store.page(ctx, loc.path, cursor, limit+1)
+	if filters.active() {
+		result.Count, err = a.store.matchingCount(ctx, loc.path, filters)
+		if err != nil {
+			return Response{}, err
+		}
+		response.Result.Count = result.Count
+	}
+	items, err := a.store.page(ctx, loc.path, cursor, limit+1, filters)
 	if err != nil {
 		return Response{}, err
 	}
