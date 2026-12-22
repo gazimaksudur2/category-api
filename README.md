@@ -78,7 +78,7 @@ Returns the requested location's metadata and aggregate listing statistics. Set 
 
 #### Query parameters
 
-All parameters are optional unless stated. Listings are filtered before pagination. Filters are applied together (logical AND). `Count` is the number of matches when `items=1` and at least one filter is supplied; without filters it is the existing location-wide listing count. Filters do not change the location metadata or average rating.
+All parameters are optional unless stated. Listing filters are applied only when `items=1`; use `items=1` to receive filtered listings. Different filters combine with AND. For a filtered request, `Count` is the total number of matching listings in the location subtree, regardless of page size or cursor. Without listing filters, `Count` remains the location-wide listing count. Filters do not change the location metadata or average rating.
 
 | Parameter | Format / range | Behavior |
 |---|---|---|
@@ -90,8 +90,10 @@ All parameters are optional unless stated. Listings are filtered before paginati
 | `guests` | Integer `1`–`50` | Require listing occupancy to be at least this value. |
 | `min_price` | Non-negative decimal | Inclusive minimum nightly price. |
 | `max_price` | Non-negative decimal | Inclusive maximum nightly price. |
-| `amenities` | Comma-separated positive amenity IDs, max 100 | A listing must have **all** selected amenities. IDs come from `amenity`. |
-| `property_type` | Hyphen-separated positive property type IDs, max 100 | A listing must match **any** selected ID; for example, `1-2-4-5`. IDs and names are listed below. |
+| `amenities` | Comma-separated positive 32-bit integer IDs, max 100 | A listing must have **all** selected amenities; for example, `10,27`. IDs come from `amenity`. |
+| `property_type` | Hyphen-separated positive 32-bit integer IDs, max 100 | A listing must match **any** selected ID; for example, `1-2-4-5`. IDs and names are listed below. |
+
+Boolean filters accept lowercase `true` or `false`. A listing with an unknown (`NULL`) value does not match either value. Price bounds are inclusive and use the database's USD-per-night amount. Guest count is matched against the listing's occupancy, which must be at least the requested number. ID lists allow up to 100 unique positive 32-bit integers; malformed lists, duplicates, and non-positive or out-of-range integer values return `400`. A syntactically valid ID that is absent from the corresponding lookup table simply matches no listings.
 
 #### Property type IDs
 
@@ -105,9 +107,33 @@ All parameters are optional unless stated. Listings are filtered before paginati
 
 The database stores these in `property_type` and references them from `listing.property_type_id`. Listings include both `PropertyTypeID` and the readable `PropertyType` name in responses. If an import needs a new type, add it to the lookup table and publish its assigned ID to API clients.
 
+#### Amenity IDs
+
+The current demo database seeds these amenity IDs:
+
+| ID | Amenity |
+|---:|---|
+| `1` | Air Conditioner |
+| `2` | Balcony/Terrace |
+| `5` | Child Friendly |
+| `7` | Internet |
+| `9` | Laundry |
+| `10` | Parking |
+| `11` | Pet Friendly |
+| `14` | TV |
+| `15` | View |
+| `16` | Wheelchair Accessible |
+| `27` | EV Charge Station |
+| `33` | Fireplace |
+| `34` | Restaurant |
+| `35` | Bar |
+| `59` | Heating |
+
+Amenity IDs are stored in `amenity`; an importer may provide additional IDs. Select multiple amenities with commas, and every selected amenity must be present on a matching listing. The `pet_friendly` filter is separate from the `11` Pet Friendly amenity.
+
 Prices use the database's existing **USD per night** values. This endpoint does not convert currency; a client showing ৳ must convert the API's price values and filter bounds consistently.
 
-Pet-policy data must be populated by the upstream data import. Check-in/check-out and date availability filtering are not supported.
+Pet-policy data must be populated by the upstream data import. Check-in/check-out and date availability are not supported filters; `check_in` and `check_out` query parameters are ignored by the current API.
 
 #### Example request
 
