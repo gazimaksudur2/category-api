@@ -81,13 +81,15 @@ SELECT pg_temp.expect_error('nearby duplicate',
 -- Step 2 valid data (EX-00001, feed 12 and group 123 are fake)
 INSERT INTO property VALUES (123, 800128, 'Hotel Zoe Fisherman''s Wharf', 37.806415, -122.414234);
 INSERT INTO amenity VALUES (1,'Air Conditioner'), (10,'Parking'), (15,'View'), (27,'EV Charge Station');
-INSERT INTO listing (listing_id, property_group_id, feed, partner_id, name, slug, property_type,
+INSERT INTO property_type VALUES
+    (1, 'Hotel'), (2, 'Aparthotel'), (3, 'Guesthouse'), (4, 'Inn'), (5, 'Resort');
+INSERT INTO listing (listing_id, property_group_id, feed, partner_id, name, slug, property_type_id,
                      lat, lng, price, partner_url)
 VALUES
  ('BC-57332', 123, 11, '57332', 'Hotel Zoe Fisherman''s Wharf', 'hotel-zoe-fisherman-s-wharf',
-  'Hotel', 37.806415, -122.414234, 160.28, 'https://example.com/a'),
+  1, 37.806415, -122.414234, 160.28, 'https://example.com/a'),
  ('EX-00001', 123, 12, '00001', 'Hotel Zoe Fisherman''s Wharf', 'hotel-zoe-fisherman-s-wharf',
-  'Hotel', 37.806420, -122.414230, 171.5, 'https://example.com/b');
+  1, 37.806420, -122.414230, 171.5, 'https://example.com/b');
 INSERT INTO listing_amenity VALUES
  ('BC-57332',27,1), ('BC-57332',10,2), ('BC-57332',1,NULL), ('BC-57332',15,NULL), ('EX-00001',10,1);
 
@@ -140,6 +142,10 @@ FROM (VALUES
  ('listing lat range',     '{"lat":91}',                '23514', 'listing_lat_range'),
  ('listing lng range',     '{"lng":181}',               '23514', 'listing_lng_range')
 ) AS t(label, patch, state, cname);
+
+SELECT pg_temp.expect_error('unknown property type',
+    $q$INSERT INTO listing SELECT (jsonb_populate_record(l, '{"listing_id":"T-2","partner_id":"t2","property_group_id":123,"property_type_id":999,"feed":99}'::jsonb)).* FROM listing l WHERE listing_id = 'BC-57332'$q$,
+    '23503', 'listing_property_type_fk');
 
 SELECT pg_temp.expect_error(t.label, format(
     'INSERT INTO listing_amenity VALUES (%s)', t.vals), t.state, t.cname)

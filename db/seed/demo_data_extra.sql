@@ -134,7 +134,7 @@ CROSS JOIN LATERAL generate_series(
 ) AS slot;
 
 INSERT INTO listing (
-    listing_id, property_group_id, feed, partner_id, name, slug, property_type,
+    listing_id, property_group_id, feed, partner_id, name, slug, property_type_id,
     lat, lng, price, partner_url, display_address, distance_km, review_score,
     review_count, star_rating, bedrooms, bathrooms, occupancy, room_size_sqft,
     eco_friendly, feature_image, partner_property_type, updated_at)
@@ -144,7 +144,7 @@ SELECT prefix || '-X' || x.property_group_id,
        'EXTRA-' || x.property_group_id || '-' || x.listing_slot,
        x.name,
        lower(regexp_replace(x.name, '[^A-Za-z0-9]+', '-', 'g')),
-       x.property_type,
+       pt.property_type_id,
        x.lat,
        x.lng,
        round(((75 + 365 * pg_temp.r('price-' || x.property_group_id || '-' || x.listing_slot))
@@ -184,6 +184,7 @@ SELECT prefix || '-X' || x.property_group_id,
                  + floor(86400 * pg_temp.r('updated-time-' || x.property_group_id))::int * interval '1 second'
        END
 FROM extra_listing x
+JOIN property_type pt ON pt.name = x.property_type
 JOIN location loc ON loc.location_id = x.location_id
 JOIN location_city nearest ON nearest.location_id = x.location_id
 JOIN location city ON city.location_id = nearest.city_id

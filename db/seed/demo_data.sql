@@ -81,11 +81,11 @@ FROM location h CROSS JOIN generate_series(0, 24) i
 WHERE h.type = 'neighborhood' OR h.location_id IN (9465, 8250, 179362);
 
 INSERT INTO listing (listing_id, property_group_id, feed, partner_id, name, slug,
-    property_type, lat, lng, price, partner_url, display_address, distance_km,
+    property_type_id, lat, lng, price, partner_url, display_address, distance_km,
     review_score, review_count, star_rating, bedrooms, bathrooms, occupancy,
     room_size_sqft, eco_friendly, feature_image, partner_property_type, updated_at)
 SELECT k.id, p.property_group_id, f.feed, (100000 + p.property_group_id)::text, p.name,
-       lower(regexp_replace(p.name, '[^A-Za-z0-9]+', '-', 'g')), 'Hotel', p.lat, p.lng,
+       lower(regexp_replace(p.name, '[^A-Za-z0-9]+', '-', 'g')), 1, p.lat, p.lng,
        round((60 + 340 * pg_temp.r('p' || k.id))::numeric, 2),
        'https://example.com/hotel/' || k.id,
        concat_ws(', ', g.city, g.state, g.country),

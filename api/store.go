@@ -130,36 +130,26 @@ func (s store) stats(ctx context.Context, locationID int64) (Result, error) {
 const listingFilterSQL = `
 		AND ($3::boolean IS NULL OR l.pet_friendly = $3)
 		AND ($4::boolean IS NULL OR l.eco_friendly = $4)
-		AND ($5::date IS NULL OR NOT EXISTS (
-			SELECT 1
-			FROM generate_series($5::date, $6::date - 1, interval '1 day') requested(day)
-			WHERE NOT EXISTS (
-				SELECT 1 FROM listing_availability av
-				WHERE av.listing_id = l.listing_id
-				  AND av.stay_date = requested.day::date
-				  AND av.available
-			)
-		))
-		AND ($7::integer IS NULL OR l.occupancy >= $7)
-		AND ($8::numeric IS NULL OR l.price >= $8)
-		AND ($9::numeric IS NULL OR l.price <= $9)
+		AND ($5::integer IS NULL OR l.occupancy >= $5)
+		AND ($6::numeric IS NULL OR l.price >= $6)
+		AND ($7::numeric IS NULL OR l.price <= $7)
 		AND NOT EXISTS (
-			SELECT 1 FROM unnest($10::integer[]) selected(amenity_id)
+			SELECT 1 FROM unnest($8::integer[]) selected(amenity_id)
 			WHERE NOT EXISTS (
 				SELECT 1 FROM listing_amenity la
 				WHERE la.listing_id = l.listing_id
 				  AND la.amenity_id = selected.amenity_id
 			)
+		)
+		AND (
+			coalesce(cardinality($9::integer[]), 0) = 0
+			OR l.property_type_id = ANY($9::integer[])
 		)`
 
 func filterArgs(filters listingFilters) []any {
-	var checkIn, checkOut *time.Time
-	if filters.checkIn != nil {
-		checkIn, checkOut = filters.checkIn, filters.checkOut
-	}
 	return []any{
-		filters.petFriendly, filters.ecoFriendly, checkIn, checkOut,
-		filters.guests, filters.minPrice, filters.maxPrice, filters.amenities,
+		filters.petFriendly, filters.ecoFriendly, filters.guests,
+		filters.minPrice, filters.maxPrice, filters.amenities, filters.propertyTypes,
 	}
 }
 
@@ -186,7 +176,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		       l.lat::text, l.lng::text,
 		       CASE WHEN l.distance_km IS NULL THEN NULL
 		            ELSE to_char(l.distance_km, 'FM999999990.00') || ' km' END,
-		       l.name, l.slug, l.property_type,
+		       l.name, l.slug, pt.property_type_id, pt.name,
 		       l.bedrooms, l.bathrooms, l.review_count, l.occupancy,
 		       l.price::text, l.review_score::text, l.star_rating::text,
 		       l.room_size_sqft::text, l.eco_friendly, l.pet_friendly,
@@ -194,10 +184,11 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		       l.partner_property_type, l.partner_url
 		FROM listing l
 		JOIN property p USING (property_group_id)
+		JOIN property_type pt USING (property_type_id)
 		JOIN location loc ON loc.location_id = p.location_id
 		WHERE loc.path <@ $1::text::ltree AND l.listing_id > $2`+listingFilterSQL+`
 		ORDER BY l.listing_id
-		LIMIT $11`, args...)
+		LIMIT $10`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +199,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		var item Item
 		var display, lat, lng, distance *string
 		var bedrooms, bathrooms, reviews, occupancy *int
+		var propertyTypeID int32
 		var price string
 		var reviewScore, starRating, roomSize *string
 		var ecoFriendly, petFriendly *bool
@@ -216,7 +208,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		if err := rows.Scan(
 			&item.ID, &item.PropertyGroupID, &item.Feed, &item.locationID, &display,
 			&lat, &lng, &distance, &item.Property.PropertyName,
-			&item.Property.PropertySlug, &item.Property.PropertyType,
+			&item.Property.PropertySlug, &propertyTypeID, &item.Property.PropertyType,
 			&bedrooms, &bathrooms, &reviews, &occupancy,
 			&price, &reviewScore, &starRating, &roomSize, &ecoFriendly,
 			&petFriendly, &featureImage, &updatedAt, &partnerPropertyType, &item.Partner.URL,
@@ -232,6 +224,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 			DistanceFromCenter: distance,
 		}
 		item.Property.Price = json.Number(price)
+		item.Property.PropertyTypeID = propertyTypeID
 		item.Property.ReviewScore = jsonNumber(reviewScore)
 		item.Property.StarRating = jsonNumber(starRating)
 		item.Property.RoomSize = jsonNumber(roomSize)

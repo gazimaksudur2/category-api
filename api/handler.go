@@ -22,17 +22,17 @@ const (
 	maxSlugBytes   = 512
 	maxCursorBytes = 100
 	maxAmenityIDs  = 100
+	maxTypeIDs     = 100
 )
 
 type listingFilters struct {
-	petFriendly *bool
-	ecoFriendly *bool
-	checkIn     *time.Time
-	checkOut    *time.Time
-	guests      *int
-	minPrice    *string
-	maxPrice    *string
-	amenities   []int32
+	petFriendly   *bool
+	ecoFriendly   *bool
+	guests        *int
+	minPrice      *string
+	maxPrice      *string
+	amenities     []int32
+	propertyTypes []int32
 }
 
 type api struct {
@@ -128,25 +128,6 @@ func parseFilters(query mapQuery) (listingFilters, error) {
 		return listingFilters{}, err
 	}
 
-	checkInValue, checkOutValue := query.Get("check_in"), query.Get("check_out")
-	if (checkInValue == "") != (checkOutValue == "") {
-		return listingFilters{}, errors.New("check_in and check_out must be provided together")
-	}
-	if checkInValue != "" {
-		checkIn, err := time.Parse("2006-01-02", checkInValue)
-		if err != nil {
-			return listingFilters{}, errors.New("check_in and check_out must use YYYY-MM-DD")
-		}
-		checkOut, err := time.Parse("2006-01-02", checkOutValue)
-		if err != nil {
-			return listingFilters{}, errors.New("check_in and check_out must use YYYY-MM-DD")
-		}
-		if !checkOut.After(checkIn) {
-			return listingFilters{}, errors.New("check_out must be after check_in")
-		}
-		filters.checkIn, filters.checkOut = &checkIn, &checkOut
-	}
-
 	if value := query.Get("guests"); value != "" {
 		guests, err := strconv.Atoi(value)
 		if err != nil || guests < 1 || guests > 50 {
@@ -168,30 +149,46 @@ func parseFilters(query mapQuery) (listingFilters, error) {
 		}
 	}
 	if value := query.Get("amenities"); value != "" {
-		parts := strings.Split(value, ",")
-		if len(parts) > maxAmenityIDs {
-			return listingFilters{}, errors.New("amenities must contain at most 100 IDs")
+		filters.amenities, err = parseIDList(value, ",", maxAmenityIDs, "amenities")
+		if err != nil {
+			return listingFilters{}, err
 		}
-		seen := make(map[int32]struct{}, len(parts))
-		for _, part := range parts {
-			id, err := strconv.ParseInt(part, 10, 32)
-			if err != nil || id < 1 {
-				return listingFilters{}, errors.New("amenities must be comma-separated positive IDs")
-			}
-			amenityID := int32(id)
-			if _, exists := seen[amenityID]; exists {
-				return listingFilters{}, errors.New("amenities must not contain duplicate IDs")
-			}
-			seen[amenityID] = struct{}{}
-			filters.amenities = append(filters.amenities, amenityID)
+	}
+	if value := query.Get("property_type"); value != "" {
+		filters.propertyTypes, err = parseIDList(value, "-", maxTypeIDs, "property_type")
+		if err != nil {
+			return listingFilters{}, err
 		}
 	}
 	return filters, nil
 }
 
+func parseIDList(value, separator string, maximum int, name string) ([]int32, error) {
+	parts := strings.Split(value, separator)
+	if len(parts) > maximum {
+		return nil, errors.New(name + " must contain at most 100 IDs")
+	}
+	ids := make([]int32, 0, len(parts))
+	seen := make(map[int32]struct{}, len(parts))
+	for _, part := range parts {
+		id, err := strconv.ParseInt(part, 10, 32)
+		if err != nil || id < 1 {
+			return nil, errors.New(name + " must contain positive IDs separated by " + separator)
+		}
+		parsedID := int32(id)
+		if _, exists := seen[parsedID]; exists {
+			return nil, errors.New(name + " must not contain duplicate IDs")
+		}
+		seen[parsedID] = struct{}{}
+		ids = append(ids, parsedID)
+	}
+	return ids, nil
+}
+
 func (f listingFilters) active() bool {
-	return f.petFriendly != nil || f.ecoFriendly != nil || f.checkIn != nil ||
-		f.guests != nil || f.minPrice != nil || f.maxPrice != nil || len(f.amenities) > 0
+	return f.petFriendly != nil || f.ecoFriendly != nil ||
+		f.guests != nil || f.minPrice != nil || f.maxPrice != nil ||
+		len(f.amenities) > 0 || len(f.propertyTypes) > 0
 }
 
 type mapQuery interface {

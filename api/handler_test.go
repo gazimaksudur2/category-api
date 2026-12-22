@@ -40,13 +40,13 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 		{name: "bad key", target: "/v1/category/details/usa", key: "wrong", want: http.StatusUnauthorized},
 		{name: "bad items", target: "/v1/category/details/usa?items=2", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid pet filter", target: "/v1/category/details/usa?pet_friendly=yes", key: "test-key", want: http.StatusBadRequest},
-		{name: "incomplete dates", target: "/v1/category/details/usa?check_in=2026-12-24", key: "test-key", want: http.StatusBadRequest},
-		{name: "invalid dates", target: "/v1/category/details/usa?check_in=2026-12-26&check_out=2026-12-24", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid guests", target: "/v1/category/details/usa?guests=0", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid price", target: "/v1/category/details/usa?min_price=-1", key: "test-key", want: http.StatusBadRequest},
 		{name: "min price over max", target: "/v1/category/details/usa?min_price=200&max_price=100", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid amenity", target: "/v1/category/details/usa?amenities=1,nope", key: "test-key", want: http.StatusBadRequest},
 		{name: "duplicate amenity", target: "/v1/category/details/usa?amenities=1,1", key: "test-key", want: http.StatusBadRequest},
+		{name: "invalid property type", target: "/v1/category/details/usa?property_type=1-x-3", key: "test-key", want: http.StatusBadRequest},
+		{name: "duplicate property type", target: "/v1/category/details/usa?property_type=1-2-1", key: "test-key", want: http.StatusBadRequest},
 		{name: "zero limit", target: "/v1/category/details/usa?limit=0", key: "test-key", want: http.StatusBadRequest},
 		{name: "large limit", target: "/v1/category/details/usa?limit=101", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid limit", target: "/v1/category/details/usa?limit=abc", key: "test-key", want: http.StatusBadRequest},
@@ -73,14 +73,13 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 
 func TestParseListingFilters(t *testing.T) {
 	query := url.Values{
-		"pet_friendly": {"true"},
-		"eco_friendly": {"false"},
-		"check_in":     {"2026-12-24"},
-		"check_out":    {"2026-12-26"},
-		"guests":       {"3"},
-		"min_price":    {"10.50"},
-		"max_price":    {"200"},
-		"amenities":    {"2,27"},
+		"pet_friendly":  {"true"},
+		"eco_friendly":  {"false"},
+		"guests":        {"3"},
+		"min_price":     {"10.50"},
+		"max_price":     {"200"},
+		"amenities":     {"2,27"},
+		"property_type": {"1-2-5"},
 	}
 	filters, err := parseFilters(query)
 	if err != nil {
@@ -88,11 +87,10 @@ func TestParseListingFilters(t *testing.T) {
 	}
 	if !filters.active() || filters.petFriendly == nil || !*filters.petFriendly ||
 		filters.ecoFriendly == nil || *filters.ecoFriendly || filters.guests == nil ||
-		*filters.guests != 3 || len(filters.amenities) != 2 || filters.amenities[1] != 27 {
+		*filters.guests != 3 || len(filters.amenities) != 2 || filters.amenities[1] != 27 ||
+		len(filters.propertyTypes) != 3 || filters.propertyTypes[0] != 1 ||
+		filters.propertyTypes[2] != 5 {
 		t.Fatalf("unexpected parsed filters: %+v", filters)
-	}
-	if got := filters.checkOut.Sub(*filters.checkIn).Hours(); got != 48 {
-		t.Fatalf("stay duration = %v hours, want 48", got)
 	}
 }
 
@@ -276,7 +274,7 @@ func TestUnknownLocationReturnsNotFound(t *testing.T) {
 func TestDetailsFiltersSeededListings(t *testing.T) {
 	pool := integrationPool(t)
 	handler := newHandler(pool, "test-key")
-	target := "/v1/category/details/usa:california:san-francisco?items=1&pet_friendly=true&eco_friendly=true&check_in=2026-12-24&check_out=2026-12-26&guests=2&min_price=150&max_price=165&amenities=10,27"
+	target := "/v1/category/details/usa:california:san-francisco?items=1&pet_friendly=true&eco_friendly=true&guests=2&min_price=150&max_price=165&amenities=10,27&property_type=1-2"
 	request := httptest.NewRequest(
 		http.MethodGet,
 		target,
@@ -301,25 +299,60 @@ func TestDetailsFiltersSeededListings(t *testing.T) {
 		t.Fatalf("filtered Count/Items = %d/%d, want 1/1", body.Result.Count, len(body.Result.Items))
 	}
 	item := body.Result.Items[0]
-	if item.ID != "BC-57332" || item.Property.PetFriendly == nil || !*item.Property.PetFriendly {
+	if item.ID != "BC-57332" || item.Property.PropertyTypeID != 1 ||
+		item.Property.PropertyType != "Hotel" || item.Property.PetFriendly == nil ||
+		!*item.Property.PetFriendly {
 		t.Fatalf("unexpected filtered listing: %+v", item)
 	}
 
 	request = httptest.NewRequest(
 		http.MethodGet,
-		"/v1/category/details/usa:california:san-francisco?items=1&check_in=2026-12-24&check_out=2026-12-28",
+		"/v1/category/details/usa:california:san-francisco?items=1&property_type=2",
 		nil,
 	)
 	request.Header.Set("x-api-key", "test-key")
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("availability status = %d, want 200; body: %s", recorder.Code, recorder.Body)
+		t.Fatalf("property type status = %d, want 200; body: %s", recorder.Code, recorder.Body)
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
 	if body.Result.Count != 0 || len(body.Result.Items) != 0 {
-		t.Fatalf("missing-night Count/Items = %d/%d, want 0/0", body.Result.Count, len(body.Result.Items))
+		t.Fatalf("unmatched property type Count/Items = %d/%d, want 0/0", body.Result.Count, len(body.Result.Items))
+	}
+}
+
+func TestDetailsFiltersMultiplePropertyTypes(t *testing.T) {
+	pool := integrationPool(t)
+	handler := newHandler(pool, "test-key")
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/v1/category/details/turkey?items=1&property_type=3-5",
+		nil,
+	)
+	request.Header.Set("x-api-key", "test-key")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", recorder.Code, recorder.Body)
+	}
+	var body struct {
+		Result struct {
+			Count int64  `json:"Count"`
+			Items []Item `json:"Items"`
+		} `json:"Result"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Result.Count != 4 || len(body.Result.Items) != 4 {
+		t.Fatalf("filtered Count/Items = %d/%d, want 4/4", body.Result.Count, len(body.Result.Items))
+	}
+	for _, item := range body.Result.Items {
+		if item.Property.PropertyTypeID != 3 && item.Property.PropertyTypeID != 5 {
+			t.Fatalf("listing %q has unselected property type ID %d", item.ID, item.Property.PropertyTypeID)
+		}
 	}
 }

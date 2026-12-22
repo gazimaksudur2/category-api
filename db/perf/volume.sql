@@ -34,11 +34,13 @@ SELECT g, 903000000 + CASE WHEN g%2 = 0 THEN 1 + (g/2)%2000 ELSE 2001 + (g/2)%18
        'FAKE hotel '||g, 10, 20
 FROM generate_series(1,1000000) g;
 
+INSERT INTO property_type (property_type_id, name) VALUES (1, 'Hotel');
+
 -- 1 to 4 listings each; hashed IDs don't follow location order
 INSERT INTO listing (listing_id, property_group_id, feed, partner_id, name, slug,
-    property_type, lat, lng, price, partner_url, review_score, distance_km)
+    property_type_id, lat, lng, price, partner_url, review_score, distance_km)
 SELECT 'SY-'||md5(g||'-'||k), g, 90+k, g::text, 'FAKE hotel '||g, 'fake-hotel-'||g,
-       'Hotel', 10, 20, 100, 'https://example.com/'||g, (g%101)/10.0, 1.5
+       1, 10, 20, 100, 'https://example.com/'||g, (g%101)/10.0, 1.5
 FROM generate_series(1,1000000) g
 CROSS JOIN LATERAL generate_series(1, 1 + (hashint4(g) & 2147483647) % 4) k;
 

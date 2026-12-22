@@ -78,6 +78,16 @@ CREATE TABLE amenity (
     CONSTRAINT amenity_name_not_blank CHECK (btrim(name) <> '')
 );
 
+CREATE TABLE property_type (
+    property_type_id integer NOT NULL,
+    name             text    NOT NULL,
+
+    CONSTRAINT property_type_pkey PRIMARY KEY (property_type_id),
+    CONSTRAINT property_type_name_key UNIQUE (name),
+    CONSTRAINT property_type_id_positive CHECK (property_type_id > 0),
+    CONSTRAINT property_type_name_not_blank CHECK (btrim(name) <> '')
+);
+
 CREATE TABLE listing (
     listing_id            text COLLATE "C" NOT NULL,
     property_group_id     bigint  NOT NULL,
@@ -85,7 +95,7 @@ CREATE TABLE listing (
     partner_id            text    NOT NULL,
     name                  text    NOT NULL,
     slug                  text    NOT NULL,
-    property_type         text    NOT NULL,
+    property_type_id      integer NOT NULL,
     lat                   numeric NOT NULL,
     lng                   numeric NOT NULL,
     price                 numeric NOT NULL,   -- USD per night
@@ -109,9 +119,11 @@ CREATE TABLE listing (
     CONSTRAINT listing_feed_partner_key UNIQUE (feed, partner_id),
     CONSTRAINT listing_property_fk FOREIGN KEY (property_group_id)
         REFERENCES property (property_group_id),
+    CONSTRAINT listing_property_type_fk FOREIGN KEY (property_type_id)
+        REFERENCES property_type (property_type_id),
     CONSTRAINT listing_text_not_blank CHECK (
         btrim(listing_id) <> '' AND btrim(partner_id) <> '' AND btrim(name) <> ''
-        AND btrim(slug) <> '' AND btrim(property_type) <> '' AND btrim(partner_url) <> ''),
+        AND btrim(slug) <> '' AND btrim(partner_url) <> ''),
     CONSTRAINT listing_lat_range CHECK (lat BETWEEN -90 AND 90),
     CONSTRAINT listing_lng_range CHECK (lng BETWEEN -180 AND 180),
     -- "< Infinity" also rejects NaN, which would pass ">= 0" alone
@@ -122,16 +134,6 @@ CREATE TABLE listing (
     CONSTRAINT listing_star_rating_range CHECK (star_rating BETWEEN 0 AND 5),
     CONSTRAINT listing_counts_not_negative CHECK (
         review_count >= 0 AND bedrooms >= 0 AND bathrooms >= 0 AND occupancy >= 0)
-);
-
-CREATE TABLE listing_availability (
-    listing_id text    COLLATE "C" NOT NULL,
-    stay_date  date    NOT NULL,
-    available  boolean NOT NULL,
-
-    CONSTRAINT listing_availability_pkey PRIMARY KEY (listing_id, stay_date),
-    CONSTRAINT listing_availability_listing_fk FOREIGN KEY (listing_id)
-        REFERENCES listing (listing_id)
 );
 
 CREATE TABLE listing_amenity (
@@ -243,7 +245,6 @@ CROSS JOIN LATERAL (
 CREATE INDEX location_path_gist ON location USING gist (path);
 CREATE INDEX property_location_idx ON property (location_id);
 CREATE INDEX listing_property_idx ON listing (property_group_id) INCLUDE (listing_id);
-CREATE INDEX listing_availability_date_idx ON listing_availability (stay_date, listing_id)
-    WHERE available;
+CREATE INDEX listing_property_type_idx ON listing (property_type_id);
 
 COMMIT;

@@ -1,6 +1,6 @@
 # Category Details API
 
-Read-only category details API backed by PostgreSQL 16. The API returns location metadata and optionally a paginated list of property listings, with filters for pet policy, eco-friendliness, dates, guests, price, and amenities. See [design.md](./design.md) for the database and performance design.
+Read-only category details API backed by PostgreSQL 16. The API returns location metadata and optionally a paginated list of property listings, with filters for pet policy, eco-friendliness, guest capacity, price, amenities, and property type. See [design.md](./design.md) for the database and performance design.
 
 ## Requirements
 
@@ -12,16 +12,20 @@ Read-only category details API backed by PostgreSQL 16. The API returns location
 docker compose up -d --wait db
 ```
 
-On the first start, `db/init.sh` loads the schema and demo data, including synthetic Turkey properties and listings, into the `category` database. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
+On the first start, `db/init.sh` loads the schema and demo data, including synthetic Turkey properties and sample listings for the requested USA locations, into the `category` database. These are example records, not real accommodation offers. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
 
-For an existing database created before the listing filters were added, apply the migration before starting the new API:
+For an existing database created before listing filters and property type IDs were added, apply both migrations before starting the new API:
 
 ```sh
 docker compose exec -T db psql -U postgres -d category \
   -v ON_ERROR_STOP=1 -f /work/migrations/001_listing_filters.sql
+docker compose exec -T db psql -U postgres -d category \
+  -v ON_ERROR_STOP=1 -f /work/migrations/002_property_type_ids.sql
+docker compose exec -T db psql -U postgres -d category \
+  -v ON_ERROR_STOP=1 -f /work/seed/category_location_data.sql
 ```
 
-The migration adds filter storage but does not invent pet policies or availability. Until the source import populates those values, pet and stay-date filters will only match records with known, affirmative data.
+The migrations add pet policy storage and convert the listing property type text values into stable IDs. The seed command adds the Florida hierarchy and one clearly labeled demo listing at each requested slug; it is safe to rerun. It does not invent pet-policy values for existing imported listings.
 
 The database is available on `localhost:5433`. The password in `compose.yaml` is for local development only.
 
@@ -83,32 +87,42 @@ All parameters are optional unless stated. Listings are filtered before paginati
 | `cursor` | Listing ID, max 100 bytes | Continue after the returned `NextCursor`; omit for the first page. |
 | `pet_friendly` | `true` or `false` | Match listings with the requested pet policy. |
 | `eco_friendly` | `true` or `false` | Match listings with the requested eco-friendly value. |
-| `check_in` | `YYYY-MM-DD` | First night of stay; must be supplied with `check_out`. |
-| `check_out` | `YYYY-MM-DD` | Checkout date (exclusive); must be after `check_in`. |
 | `guests` | Integer `1`–`50` | Require listing occupancy to be at least this value. |
 | `min_price` | Non-negative decimal | Inclusive minimum nightly price. |
 | `max_price` | Non-negative decimal | Inclusive maximum nightly price. |
 | `amenities` | Comma-separated positive amenity IDs, max 100 | A listing must have **all** selected amenities. IDs come from `amenity`. |
+| `property_type` | Hyphen-separated positive property type IDs, max 100 | A listing must match **any** selected ID; for example, `1-2-4-5`. IDs and names are listed below. |
+
+#### Property type IDs
+
+| ID | Type |
+|---:|---|
+| `1` | Hotel |
+| `2` | Aparthotel |
+| `3` | Guesthouse |
+| `4` | Inn |
+| `5` | Resort |
+
+The database stores these in `property_type` and references them from `listing.property_type_id`. Listings include both `PropertyTypeID` and the readable `PropertyType` name in responses. If an import needs a new type, add it to the lookup table and publish its assigned ID to API clients.
 
 Prices use the database's existing **USD per night** values. This endpoint does not convert currency; a client showing ৳ must convert the API's price values and filter bounds consistently.
 
-Date filters require complete per-night records in `listing_availability` for every night from check-in through the night before checkout. A listing is returned only when every requested night has `available = true`; a missing nightly record is treated as unavailable. Availability and pet-policy data must be populated by the upstream data import.
+Pet-policy data must be populated by the upstream data import. Check-in/check-out and date availability filtering are not supported.
 
 #### Example request
 
 ```sh
-curl -G "http://localhost:8080/v1/category/details/usa:california:san-francisco" \
+curl -G "http://localhost:8000/v1/category/details/usa:california:san-francisco" \
   -H "x-api-key: development-only" \
   --data-urlencode "items=1" \
   --data-urlencode "limit=20" \
   --data-urlencode "pet_friendly=true" \
   --data-urlencode "eco_friendly=true" \
-  --data-urlencode "check_in=2026-12-24" \
-  --data-urlencode "check_out=2026-12-26" \
   --data-urlencode "guests=2" \
   --data-urlencode "min_price=100" \
   --data-urlencode "max_price=250" \
-  --data-urlencode "amenities=10,27"
+  --data-urlencode "amenities=10,27" \
+  --data-urlencode "property_type=1-2-4-5"
 ```
 
 #### Response
@@ -149,6 +163,7 @@ Successful requests return `200 application/json`. The existing top-level respon
         "Property": {
           "PropertyName": "Hotel Zoe Fisherman's Wharf",
           "PropertySlug": "hotel-zoe-fisherman-s-wharf",
+          "PropertyTypeID": 1,
           "PropertyType": "Hotel",
           "Amenities": { "10": "Parking", "27": "EV Charge Station" },
           "Price": 160.28,
@@ -195,6 +210,7 @@ docker compose exec db dropdb -U postgres scratch
 - `db/schema.sql`, `db/queries.sql`: database schema and endpoint queries
 - `db/migrations/`: upgrade scripts for existing database volumes
 - `db/seed/`: small fixture and larger demo datasets
+- `db/seed/category_location_data.sql`: sample listings for USA, California, Florida, San Francisco, Los Angeles and Destin locations
 - `db/tests.sql`: schema and constraint tests
 - `db/perf/`: optional synthetic-data benchmark and recorded output
 - `compose.yaml`, `compose.perf.yaml`: local database and optional performance settings

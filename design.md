@@ -16,6 +16,7 @@ Data is loaded once and never changed. There are no updates, history, soft delet
 | `db/seed/seed.sql` | Small fixture based on the demo response |
 | `db/seed/demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
 | `db/seed/demo_data_extra.sql` | Additional demo locations and listings |
+| `db/seed/category_location_data.sql` | Sample USA, California and Florida category listings |
 | `db/demo.sql` | Builds a full response in SQL, standing in for the API server |
 | `db/tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
 | `db/perf/volume.sql`, `db/perf/bench.sql`, `db/perf/bench_result.txt`, `compose.perf.yaml` | Optional performance test and recorded output (section 9) |
@@ -48,9 +49,9 @@ erDiagram
     location ||--|| location_stats : "summarised by"
     location ||--o{ property : "contains"
     property ||--|{ listing : "offered as"
+    property_type ||--o{ listing : "classifies"
     listing ||--o{ listing_amenity : "has"
     amenity ||--o{ listing_amenity : "used in"
-    listing ||--o{ listing_availability : "available on dates"
 ```
 
 | Table | One row is | Key |
@@ -58,10 +59,10 @@ erDiagram
 | `location` | A country, state, city or neighborhood | `location_id` (supplied) |
 | `location_nearby` | A one-way "nearby" link | `(location_id, nearby_location_id)` |
 | `property` | A physical hotel | `property_group_id` (ours) |
-| `listing` | One feed's or partner's offer for a hotel | `listing_id` (supplied) |
+| `property_type` | A normalized listing type with a stable ID | `property_type_id` |
+| `listing` | One feed's or partner's offer for a hotel, referencing a property type | `listing_id` (supplied) |
 | `amenity` | An amenity | `amenity_id` (supplied) |
 | `listing_amenity` | An amenity on a listing, with optional top rank | `(listing_id, amenity_id)` |
-| `listing_availability` | Whether a listing is bookable on one night | `(listing_id, stay_date)` |
 | `location_stats` | Precomputed totals for a location and its descendants | `location_id` |
 
 | View | Gives |
@@ -130,8 +131,8 @@ API key (`401`), parameter validation (`400`), unknown slug (`404`), `limit` def
 | `property_pkey` | A listing's property |
 | `listing_property_idx` | Listings of a property; the orphan check |
 | `listing_pkey` | Keyset order and cursor |
-| `listing_availability_date_idx` | Available inventory by date |
 | `listing_amenity_pkey` | Amenities for a page |
+| `listing_property_type_idx` | Listings of a selected property type |
 | `amenity_pkey` | Amenity names |
 | `location_id_path_key` | Target of `location_parent_fk` (integrity only) |
 | `listing_feed_partner_key`, `listing_amenity_rank_key` | Uniqueness only |
@@ -147,7 +148,7 @@ Which indexes PostgreSQL actually picks depends on data size. On the small demo 
 
 The extra row in step 3 shows whether another page exists. If it does, return `limit` items and set `NextCursor` to the last returned ID. IDs compare byte by byte (`COLLATE "C"`). Order has no business meaning.
 
-Supported listing filters are `pet_friendly`, `eco_friendly`, `check_in`/`check_out`, `guests`, `min_price`/`max_price`, and comma-separated `amenities` IDs. All selected filters combine with AND; all requested amenity IDs must match. Prices and price bounds use the stored USD/night values. For a date stay, checkout is exclusive and all nights must have `available = true` in `listing_availability`; missing nights are not bookable. `guests` requires `listing.occupancy` to be at least the requested count. Filtered `Count` reflects the matching results; location `AverageRating` remains the unfiltered location statistic. `items=0` omits listings and does not run listing filters.
+Supported listing filters are `pet_friendly`, `eco_friendly`, `guests`, `min_price`/`max_price`, comma-separated `amenities` IDs and hyphen-separated `property_type` IDs. Filters combine with AND; every requested amenity must match, while a listing may match any selected property type. Prices and price bounds use the stored USD/night values. `guests` requires `listing.occupancy` to be at least the requested count. Check-in/check-out and date availability filtering are not supported. Filtered `Count` reflects the matching results; location `AverageRating` remains the unfiltered location statistic. `items=0` omits listings and does not run listing filters.
 
 Set the session time zone to UTC. `db/demo.sql` always returns items, so it does not show the `items=0` case.
 
@@ -191,7 +192,8 @@ Missing optional values are omitted, not returned as `null`. Empty lists in `Loc
 | `GeoInfo.Display` | `listing.display_address` |
 | `GeoInfo.Lat`, `Lng` | `listing.lat`, `lng` as strings |
 | `GeoInfo.DistanceFromCenter` | `listing.distance_km`, formatted as `2.90 km` |
-| `Property.PropertyName`, `PropertySlug`, `PropertyType` | `listing.name`, `slug`, `property_type` |
+| `Property.PropertyName`, `PropertySlug` | `listing.name`, `slug` |
+| `Property.PropertyTypeID`, `PropertyType` | `listing.property_type_id`, the matching `property_type.name` |
 | `Property.Amenities` | Map of amenity ID to name |
 | `Property.TopListedAmenities[]` (`ID`, `Name`) | Ranked amenities, in `top_rank` order |
 | `Property.Counts.Bedroom`, `Bathroom`, `Reviews`, `Occupancy` | `bedrooms`, `bathrooms`, `review_count`, `occupancy` |
@@ -210,7 +212,7 @@ The import pipeline is not built. It must:
 3. Attach a location whose slug implies a missing parent to the nearest existing ancestor. Do not invent locations.
 4. Skip known faults, such as the Pacifica neighborhood in San Francisco's nearby list.
 5. Treat two listings as one property when normalized names match and they are within 100 m.
-6. Insert amenities, properties, listings, listing amenities and nightly availability. Populate `pet_friendly` when the source provides it; retain `NULL` when unknown. Import one availability row per listing and night, including unavailable nights, so a missing row can be treated as unavailable.
+6. Insert property types, amenities, properties, listings and listing amenities. Populate `pet_friendly` when the source provides it; retain `NULL` when unknown.
 7. Run the stats statement at the top of `db/queries.sql`.
 8. Run `check_import()`.
 9. Reject and log records that break a constraint. Do not silently repair them.

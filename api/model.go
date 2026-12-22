@@ -92,6 +92,7 @@ type Counts struct {
 type Property struct {
 	PropertyName       string            `json:"PropertyName"`
 	PropertySlug       string            `json:"PropertySlug"`
+	PropertyTypeID     int32             `json:"PropertyTypeID"`
 	PropertyType       string            `json:"PropertyType"`
 	Amenities          map[string]string `json:"Amenities,omitempty"`
 	TopListedAmenities *[]Amenity        `json:"TopListedAmenities,omitempty"`

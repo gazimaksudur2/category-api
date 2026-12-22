@@ -95,7 +95,8 @@ SELECT l.listing_id,
                'DistanceFromCenter', to_char(l.distance_km, 'FM999999990.00') || ' km'),
            'Property', jsonb_build_object(
                'PropertyName', l.name, 'PropertySlug', l.slug,
-               'PropertyType', l.property_type,
+               'PropertyTypeID', pt.property_type_id,
+               'PropertyType', pt.name,
                'Counts', nullif(jsonb_strip_nulls(jsonb_build_object(
                    'Bedroom', l.bedrooms, 'Bathroom', l.bathrooms,
                    'Reviews', l.review_count, 'Occupancy', l.occupancy)), '{}'),
@@ -109,6 +110,7 @@ SELECT l.listing_id,
 FROM page
 JOIN listing l USING (listing_id)
 JOIN property p USING (property_group_id)
+JOIN property_type pt USING (property_type_id)
 JOIN location_lineage g ON g.location_id = p.location_id
 ORDER BY l.listing_id;
 
