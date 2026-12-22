@@ -12,7 +12,7 @@ Read-only category details API backed by PostgreSQL 16. The API returns location
 docker compose up -d --wait db
 ```
 
-On the first start, `db/init.sh` creates the schema and loads the complete data snapshot from `db/seed/full_snapshot.sql`. The snapshot contains example and synthetic records, not real accommodation offers. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
+On the first start, `db/init.sh` creates the schema and loads the complete data snapshot from `db/seed/full_snapshot.sql`. The snapshot contains example and synthetic records, not real accommodation offers, including Resort, Villa, Condo, Ski, Cabins and Beach Houses across the requested USA locations. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
 
 For an existing database created before listing filters and property type IDs were added, apply both migrations once:
 

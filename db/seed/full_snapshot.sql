@@ -15141,6 +15141,156 @@ ALTER TABLE public.location_stats ENABLE TRIGGER ALL;
 SELECT pg_catalog.setval('public.property_property_group_id_seq', 20020, true);
 
 SET search_path = public, pg_catalog;
+
+-- Demo inventory for the requested USA locations and property types.
+INSERT INTO public.property (property_group_id, location_id, name, lat, lng) VALUES
+    (20021, 206, 'Tahoe Ridge Ski Lodge', 39.1969, -120.2359),
+    (20022, 206, 'Mammoth Summit Ski Resort', 37.6485, -118.9721),
+    (20023, 206, 'Sequoia Creek Cabins', 36.5930, -118.7520),
+    (20024, 206, 'Big Bear Pine Cabins', 34.2439, -116.9114),
+    (20025, 993000, 'Emerald Coast Resort and Spa', 30.3935, -86.4958),
+    (20026, 178305, 'Pacific Heights Condo', 37.7925, -122.4350),
+    (20027, 990005, 'Hollywood Hills Villa', 34.1120, -118.3520),
+    (20028, 993010, 'Destin Harbor Resort', 30.3935, -86.4958),
+    (20029, 800128, 'Wharfside Waterfront Condos', 37.8084, -122.4177),
+    (20030, 800129, 'Union Square Residences', 37.7880, -122.4075),
+    (20031, 990012, 'Hollywood Hills Guest Villa', 34.1022, -118.3267),
+    (20032, 990013, 'Venice Canals Beach House', 33.9857, -118.4693),
+    (20033, 990013, 'Abbot Kinney Garden Villa', 33.9902, -118.4637),
+    (20034, 993011, 'Crystal Beach Dune Resort', 30.3834, -86.4259),
+    (20035, 993011, 'Crystal Shores Beach House', 30.3838, -86.4265),
+    (20036, 993012, 'Holiday Isle Beach House', 30.3827, -86.5054),
+    (20037, 993012, 'Harbor Point Villa', 30.3818, -86.5035),
+    (20038, 993000, 'Gulf Coast Beach House', 26.1420, -81.7948);
+
+INSERT INTO public.listing (
+    listing_id, property_group_id, feed, partner_id, name, slug,
+    lat, lng, price, partner_url, display_address, distance_km,
+    review_score, review_count, star_rating, bedrooms, bathrooms,
+    occupancy, room_size_sqft, eco_friendly, feature_image,
+    partner_property_type, updated_at, pet_friendly, property_type_id
+) VALUES
+    ('CAT-DEMO-TAHOE-SKI-0001', 20021, 90, 'CAT-DEMO-TAHOE-SKI-0001', 'Tahoe Ridge Ski Lodge', 'tahoe-ridge-ski-lodge', 39.1969, -120.2359, 289, 'https://example.com/demo/cat-demo-tahoe-ski-0001', 'Truckee, California, USA', NULL, 9.1, 245, 4, 2, 2, 6, 1100, true, 'category-demo-cat-demo-tahoe-ski-0001', 'Ski', '2026-12-22 00:00:00+00', true, 8),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 20022, 90, 'CAT-DEMO-MAMMOTH-SKI-0001', 'Mammoth Summit Ski Resort', 'mammoth-summit-ski-resort', 37.6485, -118.9721, 319, 'https://example.com/demo/cat-demo-mammoth-ski-0001', 'Mammoth Lakes, California, USA', NULL, 8.9, 390, 4, 3, 2, 8, 1320, true, 'category-demo-cat-demo-mammoth-ski-0001', 'Ski', '2026-12-22 00:00:00+00', false, 8),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 20023, 90, 'CAT-DEMO-SEQUOIA-CABIN-0001', 'Sequoia Creek Cabins', 'sequoia-creek-cabins', 36.5930, -118.7520, 179, 'https://example.com/demo/cat-demo-sequoia-cabin-0001', 'Sequoia National Forest, California, USA', NULL, 9.2, 180, 3, 2, 1, 5, 900, true, 'category-demo-cat-demo-sequoia-cabin-0001', 'Cabins', '2026-12-22 00:00:00+00', true, 9),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 20024, 90, 'CAT-DEMO-BIG-BEAR-CABIN-0001', 'Big Bear Pine Cabins', 'big-bear-pine-cabins', 34.2439, -116.9114, 210, 'https://example.com/demo/cat-demo-big-bear-cabin-0001', 'Big Bear Lake, California, USA', NULL, 8.8, 320, 3, 2, 2, 6, 1050, false, 'category-demo-cat-demo-big-bear-cabin-0001', 'Cabins', '2026-12-22 00:00:00+00', true, 9),
+    ('CAT-DEMO-FL-RESORT-0001', 20025, 90, 'CAT-DEMO-FL-RESORT-0001', 'Emerald Coast Resort and Spa', 'emerald-coast-resort-and-spa', 30.3935, -86.4958, 265, 'https://example.com/demo/cat-demo-fl-resort-0001', 'Destin, Florida, USA', NULL, 9.0, 760, 5, 3, 2, 6, 1250, true, 'category-demo-cat-demo-fl-resort-0001', 'Resort', '2026-12-22 00:00:00+00', false, 5),
+    ('CAT-DEMO-SF-CONDO-0001', 20026, 90, 'CAT-DEMO-SF-CONDO-0001', 'Pacific Heights Condo', 'pacific-heights-condo', 37.7925, -122.4350, 245, 'https://example.com/demo/cat-demo-sf-condo-0001', 'Pacific Heights, San Francisco, California, USA', NULL, 8.7, 220, 4, 2, 2, 4, 980, true, 'category-demo-cat-demo-sf-condo-0001', 'Condo', '2026-12-22 00:00:00+00', false, 7),
+    ('CAT-DEMO-LA-VILLA-0001', 20027, 90, 'CAT-DEMO-LA-VILLA-0001', 'Hollywood Hills Villa', 'hollywood-hills-villa', 34.1120, -118.3520, 425, 'https://example.com/demo/cat-demo-la-villa-0001', 'Hollywood Hills, Los Angeles, California, USA', NULL, 9.3, 340, 5, 3, 3, 6, 2100, true, 'category-demo-cat-demo-la-villa-0001', 'Villa', '2026-12-22 00:00:00+00', true, 6),
+    ('CAT-DEMO-DESTIN-RESORT-0001', 20028, 90, 'CAT-DEMO-DESTIN-RESORT-0001', 'Destin Harbor Resort', 'destin-harbor-resort', 30.3935, -86.4958, 295, 'https://example.com/demo/cat-demo-destin-resort-0001', 'Destin Harbor, Florida, USA', NULL, 9.1, 810, 5, 3, 2, 8, 1400, false, 'category-demo-cat-demo-destin-resort-0001', 'Resort', '2026-12-22 00:00:00+00', true, 5),
+    ('CAT-DEMO-WHARF-CONDO-0001', 20029, 90, 'CAT-DEMO-WHARF-CONDO-0001', 'Wharfside Waterfront Condos', 'wharfside-waterfront-condos', 37.8084, -122.4177, 275, 'https://example.com/demo/cat-demo-wharf-condo-0001', 'Fishermans Wharf, San Francisco, California, USA', NULL, 8.6, 155, 4, 2, 2, 4, 1020, true, 'category-demo-cat-demo-wharf-condo-0001', 'Condo', '2026-12-22 00:00:00+00', false, 7),
+    ('CAT-DEMO-UNION-CONDO-0001', 20030, 90, 'CAT-DEMO-UNION-CONDO-0001', 'Union Square Residences', 'union-square-residences', 37.7880, -122.4075, 230, 'https://example.com/demo/cat-demo-union-condo-0001', 'Union Square, San Francisco, California, USA', NULL, 8.8, 310, 4, 2, 1, 4, 850, true, 'category-demo-cat-demo-union-condo-0001', 'Condo', '2026-12-22 00:00:00+00', true, 7),
+    ('CAT-DEMO-HOLLYWOOD-VILLA-0001', 20031, 90, 'CAT-DEMO-HOLLYWOOD-VILLA-0001', 'Hollywood Hills Guest Villa', 'hollywood-hills-guest-villa', 34.1022, -118.3267, 385, 'https://example.com/demo/cat-demo-hollywood-villa-0001', 'Hollywood, Los Angeles, California, USA', NULL, 9.0, 290, 5, 3, 2, 6, 1800, true, 'category-demo-cat-demo-hollywood-villa-0001', 'Villa', '2026-12-22 00:00:00+00', true, 6),
+    ('CAT-DEMO-VENICE-BEACH-0001', 20032, 90, 'CAT-DEMO-VENICE-BEACH-0001', 'Venice Canals Beach House', 'venice-canals-beach-house', 33.9857, -118.4693, 340, 'https://example.com/demo/cat-demo-venice-beach-0001', 'Venice, Los Angeles, California, USA', NULL, 9.2, 420, 4, 3, 2, 6, 1600, true, 'category-demo-cat-demo-venice-beach-0001', 'Beach Houses', '2026-12-22 00:00:00+00', true, 10),
+    ('CAT-DEMO-VENICE-VILLA-0001', 20033, 90, 'CAT-DEMO-VENICE-VILLA-0001', 'Abbot Kinney Garden Villa', 'abbot-kinney-garden-villa', 33.9902, -118.4637, 365, 'https://example.com/demo/cat-demo-venice-villa-0001', 'Venice, Los Angeles, California, USA', NULL, 8.9, 190, 4, 2, 2, 4, 1450, false, 'category-demo-cat-demo-venice-villa-0001', 'Villa', '2026-12-22 00:00:00+00', true, 6),
+    ('CAT-DEMO-CRYSTAL-RESORT-0001', 20034, 90, 'CAT-DEMO-CRYSTAL-RESORT-0001', 'Crystal Beach Dune Resort', 'crystal-beach-dune-resort', 30.3834, -86.4259, 319, 'https://example.com/demo/cat-demo-crystal-resort-0001', 'Crystal Beach, Destin, Florida, USA', NULL, 9.4, 520, 5, 3, 2, 8, 1500, true, 'category-demo-cat-demo-crystal-resort-0001', 'Resort', '2026-12-22 00:00:00+00', false, 5),
+    ('CAT-DEMO-CRYSTAL-BEACH-0001', 20035, 90, 'CAT-DEMO-CRYSTAL-BEACH-0001', 'Crystal Shores Beach House', 'crystal-shores-beach-house', 30.3838, -86.4265, 285, 'https://example.com/demo/cat-demo-crystal-beach-0001', 'Crystal Beach, Destin, Florida, USA', NULL, 9.1, 390, 4, 3, 2, 8, 1700, true, 'category-demo-cat-demo-crystal-beach-0001', 'Beach Houses', '2026-12-22 00:00:00+00', true, 10),
+    ('CAT-DEMO-HOLIDAY-BEACH-0001', 20036, 90, 'CAT-DEMO-HOLIDAY-BEACH-0001', 'Holiday Isle Beach House', 'holiday-isle-beach-house', 30.3827, -86.5054, 310, 'https://example.com/demo/cat-demo-holiday-beach-0001', 'Holiday Isle, Destin, Florida, USA', NULL, 9.0, 260, 4, 3, 2, 8, 1550, false, 'category-demo-cat-demo-holiday-beach-0001', 'Beach Houses', '2026-12-22 00:00:00+00', true, 10),
+    ('CAT-DEMO-HOLIDAY-VILLA-0001', 20037, 90, 'CAT-DEMO-HOLIDAY-VILLA-0001', 'Harbor Point Villa', 'harbor-point-villa', 30.3818, -86.5035, 355, 'https://example.com/demo/cat-demo-holiday-villa-0001', 'Holiday Isle, Destin, Florida, USA', NULL, 9.2, 205, 4, 3, 2, 6, 1650, true, 'category-demo-cat-demo-holiday-villa-0001', 'Villa', '2026-12-22 00:00:00+00', false, 6),
+    ('CAT-DEMO-FL-BEACH-0001', 20038, 90, 'CAT-DEMO-FL-BEACH-0001', 'Gulf Coast Beach House', 'gulf-coast-beach-house', 26.1420, -81.7948, 275, 'https://example.com/demo/cat-demo-fl-beach-0001', 'Naples, Florida, USA', NULL, 8.7, 180, 4, 2, 2, 6, 1300, false, 'category-demo-cat-demo-fl-beach-0001', 'Beach Houses', '2026-12-22 00:00:00+00', true, 10);
+
+INSERT INTO public.listing_amenity (listing_id, amenity_id, top_rank) VALUES
+    ('CAT-DEMO-TAHOE-SKI-0001', 7, 1),
+    ('CAT-DEMO-TAHOE-SKI-0001', 10, 2),
+    ('CAT-DEMO-TAHOE-SKI-0001', 33, 3),
+    ('CAT-DEMO-TAHOE-SKI-0001', 59, 4),
+    ('CAT-DEMO-TAHOE-SKI-0001', 15, 5),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 7, 1),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 10, 2),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 33, 3),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 59, 4),
+    ('CAT-DEMO-MAMMOTH-SKI-0001', 15, 5),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 7, 1),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 10, 2),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 11, 3),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 33, 4),
+    ('CAT-DEMO-SEQUOIA-CABIN-0001', 59, 5),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 7, 1),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 10, 2),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 11, 3),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 33, 4),
+    ('CAT-DEMO-BIG-BEAR-CABIN-0001', 59, 5),
+    ('CAT-DEMO-FL-RESORT-0001', 7, 1),
+    ('CAT-DEMO-FL-RESORT-0001', 10, 2),
+    ('CAT-DEMO-FL-RESORT-0001', 15, 3),
+    ('CAT-DEMO-FL-RESORT-0001', 27, 4),
+    ('CAT-DEMO-SF-CONDO-0001', 7, 1),
+    ('CAT-DEMO-SF-CONDO-0001', 10, 2),
+    ('CAT-DEMO-SF-CONDO-0001', 14, 3),
+    ('CAT-DEMO-SF-CONDO-0001', 16, 4),
+    ('CAT-DEMO-LA-VILLA-0001', 7, 1),
+    ('CAT-DEMO-LA-VILLA-0001', 10, 2),
+    ('CAT-DEMO-LA-VILLA-0001', 15, 3),
+    ('CAT-DEMO-LA-VILLA-0001', 27, 4),
+    ('CAT-DEMO-DESTIN-RESORT-0001', 7, 1),
+    ('CAT-DEMO-DESTIN-RESORT-0001', 10, 2),
+    ('CAT-DEMO-DESTIN-RESORT-0001', 15, 3),
+    ('CAT-DEMO-DESTIN-RESORT-0001', 27, 4),
+    ('CAT-DEMO-WHARF-CONDO-0001', 7, 1),
+    ('CAT-DEMO-WHARF-CONDO-0001', 10, 2),
+    ('CAT-DEMO-WHARF-CONDO-0001', 14, 3),
+    ('CAT-DEMO-WHARF-CONDO-0001', 15, 4),
+    ('CAT-DEMO-UNION-CONDO-0001', 7, 1),
+    ('CAT-DEMO-UNION-CONDO-0001', 10, 2),
+    ('CAT-DEMO-UNION-CONDO-0001', 14, 3),
+    ('CAT-DEMO-UNION-CONDO-0001', 16, 4),
+    ('CAT-DEMO-HOLLYWOOD-VILLA-0001', 7, 1),
+    ('CAT-DEMO-HOLLYWOOD-VILLA-0001', 10, 2),
+    ('CAT-DEMO-HOLLYWOOD-VILLA-0001', 15, 3),
+    ('CAT-DEMO-HOLLYWOOD-VILLA-0001', 33, 4),
+    ('CAT-DEMO-VENICE-BEACH-0001', 7, 1),
+    ('CAT-DEMO-VENICE-BEACH-0001', 10, 2),
+    ('CAT-DEMO-VENICE-BEACH-0001', 15, 3),
+    ('CAT-DEMO-VENICE-BEACH-0001', 27, 4),
+    ('CAT-DEMO-VENICE-VILLA-0001', 7, 1),
+    ('CAT-DEMO-VENICE-VILLA-0001', 10, 2),
+    ('CAT-DEMO-VENICE-VILLA-0001', 11, 3),
+    ('CAT-DEMO-VENICE-VILLA-0001', 15, 4),
+    ('CAT-DEMO-CRYSTAL-RESORT-0001', 7, 1),
+    ('CAT-DEMO-CRYSTAL-RESORT-0001', 10, 2),
+    ('CAT-DEMO-CRYSTAL-RESORT-0001', 15, 3),
+    ('CAT-DEMO-CRYSTAL-RESORT-0001', 27, 4),
+    ('CAT-DEMO-CRYSTAL-BEACH-0001', 7, 1),
+    ('CAT-DEMO-CRYSTAL-BEACH-0001', 10, 2),
+    ('CAT-DEMO-CRYSTAL-BEACH-0001', 11, 3),
+    ('CAT-DEMO-CRYSTAL-BEACH-0001', 15, 4),
+    ('CAT-DEMO-HOLIDAY-BEACH-0001', 7, 1),
+    ('CAT-DEMO-HOLIDAY-BEACH-0001', 10, 2),
+    ('CAT-DEMO-HOLIDAY-BEACH-0001', 11, 3),
+    ('CAT-DEMO-HOLIDAY-BEACH-0001', 15, 4),
+    ('CAT-DEMO-HOLIDAY-VILLA-0001', 7, 1),
+    ('CAT-DEMO-HOLIDAY-VILLA-0001', 10, 2),
+    ('CAT-DEMO-HOLIDAY-VILLA-0001', 11, 3),
+    ('CAT-DEMO-HOLIDAY-VILLA-0001', 15, 4),
+    ('CAT-DEMO-FL-BEACH-0001', 7, 1),
+    ('CAT-DEMO-FL-BEACH-0001', 10, 2),
+    ('CAT-DEMO-FL-BEACH-0001', 11, 3),
+    ('CAT-DEMO-FL-BEACH-0001', 15, 4);
+
+SELECT pg_catalog.setval('public.property_property_group_id_seq', 20038, true);
+
+WITH rolled AS (
+    SELECT ancestor.location_id,
+           count(listing.listing_id)::bigint AS listing_count,
+           coalesce(sum(listing.review_score), 0) AS review_score_total,
+           count(listing.review_score)::bigint AS scored_listing_count
+    FROM public.location AS ancestor
+    LEFT JOIN public.location AS descendant
+        ON ancestor.path @> descendant.path
+    LEFT JOIN public.property AS property
+        ON property.location_id = descendant.location_id
+    LEFT JOIN public.listing AS listing
+        USING (property_group_id)
+    GROUP BY ancestor.location_id
+)
+UPDATE public.location_stats AS stats
+SET listing_count = rolled.listing_count,
+    review_score_total = rolled.review_score_total,
+    scored_listing_count = rolled.scored_listing_count,
+    updated_at = '2026-12-22 06:31:18.631449+00'
+FROM rolled
+WHERE rolled.location_id = stats.location_id;
+
 SELECT public.check_import();
 
 --

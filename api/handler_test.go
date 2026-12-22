@@ -329,7 +329,7 @@ func TestDetailsFiltersMultiplePropertyTypes(t *testing.T) {
 	handler := newHandler(pool, "test-key")
 	request := httptest.NewRequest(
 		http.MethodGet,
-		"/v1/category/details/usa?items=1&property_type=3-5",
+		"/v1/category/details/usa?items=1&limit=100&property_type=5-6-7-8-9-10",
 		nil,
 	)
 	request.Header.Set("x-api-key", "test-key")
@@ -347,12 +347,19 @@ func TestDetailsFiltersMultiplePropertyTypes(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Result.Count == 0 || len(body.Result.Items) == 0 {
-		t.Fatalf("filtered Count/Items = %d/%d, want at least one listing", body.Result.Count, len(body.Result.Items))
+	if body.Result.Count == 0 || int64(len(body.Result.Items)) != body.Result.Count {
+		t.Fatalf("filtered Count/Items = %d/%d, want all matching listings", body.Result.Count, len(body.Result.Items))
 	}
+	seenTypes := make(map[int32]bool)
 	for _, item := range body.Result.Items {
-		if item.Property.PropertyTypeID != 3 && item.Property.PropertyTypeID != 5 {
+		if item.Property.PropertyTypeID < 5 || item.Property.PropertyTypeID > 10 {
 			t.Fatalf("listing %q has unselected property type ID %d", item.ID, item.Property.PropertyTypeID)
+		}
+		seenTypes[item.Property.PropertyTypeID] = true
+	}
+	for propertyTypeID := int32(5); propertyTypeID <= 10; propertyTypeID++ {
+		if !seenTypes[propertyTypeID] {
+			t.Fatalf("no listing found for property type ID %d", propertyTypeID)
 		}
 	}
 }
