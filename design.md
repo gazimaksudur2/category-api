@@ -13,10 +13,7 @@ Data is loaded once and never changed. There are no updates, history, soft delet
 | `compose.yaml`, `db/init.sh` | Local PostgreSQL that loads the schema and data on first start |
 | `db/schema.sql` | Extension, tables, constraints, indexes, views and `check_import()` |
 | `db/queries.sql` | Stats calculation and the six prepared endpoint queries |
-| `db/seed/seed.sql` | Small fixture based on the demo response |
-| `db/seed/demo_data.sql` | Larger dummy data set (run after `seed.sql`) |
-| `db/seed/demo_data_extra.sql` | Additional demo locations and listings |
-| `db/seed/category_location_data.sql` | Sample USA, California and Florida category listings |
+| `db/seed/full_snapshot.sql` | Complete data-only snapshot of the current demo database |
 | `db/demo.sql` | Builds a full response in SQL, standing in for the API server |
 | `db/tests.sql` | Valid and invalid data tests (needs an empty database with the schema) |
 | `db/perf/volume.sql`, `db/perf/bench.sql`, `db/perf/bench_result.txt`, `compose.perf.yaml` | Optional performance test and recorded output (section 9) |
@@ -116,7 +113,7 @@ It does not recompute the stats or check that their values are right.
 
 ### By the API server
 
-API key (`401`), parameter validation (`400`), unknown slug (`404`), `limit` default 20 and maximum 100. Listing filters run before pagination; stay-date filters require an available row for every night.
+API key (`401`), parameter validation (`400`), unknown slug (`404`), `limit` default 20 and maximum 100. Pet policy, eco-friendly, guest count, price, amenities and property type filters run before pagination; check-in/check-out and date availability are not supported.
 
 ## 4. Indexes
 

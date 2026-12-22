@@ -12,20 +12,18 @@ Read-only category details API backed by PostgreSQL 16. The API returns location
 docker compose up -d --wait db
 ```
 
-On the first start, `db/init.sh` loads the schema and demo data, including synthetic Turkey properties and sample listings for the requested USA locations, into the `category` database. These are example records, not real accommodation offers. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
+On the first start, `db/init.sh` creates the schema and loads the complete data snapshot from `db/seed/full_snapshot.sql`. The snapshot contains example and synthetic records, not real accommodation offers. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
 
-For an existing database created before listing filters and property type IDs were added, apply both migrations before starting the new API:
+For an existing database created before listing filters and property type IDs were added, apply both migrations once:
 
 ```sh
 docker compose exec -T db psql -U postgres -d category \
   -v ON_ERROR_STOP=1 -f /work/migrations/001_listing_filters.sql
 docker compose exec -T db psql -U postgres -d category \
   -v ON_ERROR_STOP=1 -f /work/migrations/002_property_type_ids.sql
-docker compose exec -T db psql -U postgres -d category \
-  -v ON_ERROR_STOP=1 -f /work/seed/category_location_data.sql
 ```
 
-The migrations add pet policy storage and convert the listing property type text values into stable IDs. The seed command adds the Florida hierarchy and one clearly labeled demo listing at each requested slug; it is safe to rerun. It does not invent pet-policy values for existing imported listings.
+The migrations add pet policy storage and convert listing property type text values into stable IDs. Do not apply the full data snapshot to a populated database; it is for a fresh schema created during first-time initialization.
 
 The database is available on `localhost:5433`. The password in `compose.yaml` is for local development only.
 
@@ -40,7 +38,7 @@ To print a sample response for Turkey:
 
 ```sh
 docker compose exec db psql -U postgres -d category -q -tA \
-  -v slug=turkey -v limit=2 -f /work/demo.sql
+  -v slug=turkey:istanbul -v limit=2 -f /work/demo.sql
 ```
 
 To stop the database and keep its data:
@@ -104,6 +102,11 @@ Boolean filters accept lowercase `true` or `false`. A listing with an unknown (`
 | `3` | Guesthouse |
 | `4` | Inn |
 | `5` | Resort |
+| `6` | Villa |
+| `7` | Condo |
+| `8` | Ski |
+| `9` | Cabins |
+| `10` | Beach Houses |
 
 The database stores these in `property_type` and references them from `listing.property_type_id`. Listings include both `PropertyTypeID` and the readable `PropertyType` name in responses. If an import needs a new type, add it to the lookup table and publish its assigned ID to API clients.
 
@@ -147,8 +150,8 @@ curl -G "http://localhost:8000/v1/category/details/usa:california:san-francisco"
   --data-urlencode "guests=2" \
   --data-urlencode "min_price=100" \
   --data-urlencode "max_price=250" \
-  --data-urlencode "amenities=10,27" \
-  --data-urlencode "property_type=1-2-4-5"
+  --data-urlencode "amenities=10,15" \
+  --data-urlencode "property_type=1"
 ```
 
 #### Response
@@ -167,7 +170,11 @@ Successful requests return `200 application/json`. The existing top-level respon
     "Lng": "-122.4082",
     "Center": { "Type": "Point", "Coordinates": [-122.4082, 37.7874] },
     "Display": ["usa", "california", "san-francisco"],
-    "Breadcrumbs": [],
+    "Breadcrumbs": [
+      { "LocationID": "201", "Name": "USA", "Slug": "usa", "Type": "country" },
+      { "LocationID": "206", "Name": "California", "Slug": "usa/california", "Type": "state" },
+      { "LocationID": "178305", "Name": "San Francisco", "Slug": "usa/california/san-francisco", "Type": "city" }
+    ],
     "Ancestors": ["201", "206", "178305"],
     "Country": "USA",
     "CountryCode": "US",
@@ -177,9 +184,9 @@ Successful requests return `200 application/json`. The existing top-level respon
     "Count": 1,
     "Items": [
       {
-        "ID": "BC-57332",
-        "PropertyGroupID": "PG-000123",
-        "Feed": 11,
+        "ID": "CAT-DEMO-WHARF-0001",
+        "PropertyGroupID": "PG-020020",
+        "Feed": 90,
         "GeoInfo": {
           "Categories": [],
           "LocationID": "800128",
@@ -187,20 +194,20 @@ Successful requests return `200 application/json`. The existing top-level respon
           "Country": "USA"
         },
         "Property": {
-          "PropertyName": "Hotel Zoe Fisherman's Wharf",
-          "PropertySlug": "hotel-zoe-fisherman-s-wharf",
+          "PropertyName": "Demo Fishermans Wharf Hotel",
+          "PropertySlug": "demo-fishermans-wharf-hotel",
           "PropertyTypeID": 1,
           "PropertyType": "Hotel",
-          "Amenities": { "10": "Parking", "27": "EV Charge Station" },
-          "Price": 160.28,
+          "Amenities": { "7": "Internet", "10": "Parking", "15": "View" },
+          "Price": 205,
           "EcoFriendly": true,
           "PetFriendly": true
         },
-        "Partner": { "URL": "https://example.com/property" }
+        "Partner": { "PropertyType": "Hotel", "URL": "https://example.com/demo/cat-demo-wharf-0001" }
       }
     ],
-    "AverageRating": 8.3,
-    "UpdatedAt": "2026-12-10T16:10:25Z"
+    "AverageRating": 8.23,
+    "UpdatedAt": "2026-12-22T06:31:18.631449+00:00"
   }
 }
 ```
@@ -235,8 +242,7 @@ docker compose exec db dropdb -U postgres scratch
 
 - `db/schema.sql`, `db/queries.sql`: database schema and endpoint queries
 - `db/migrations/`: upgrade scripts for existing database volumes
-- `db/seed/`: small fixture and larger demo datasets
-- `db/seed/category_location_data.sql`: sample listings for USA, California, Florida, San Francisco, Los Angeles and Destin locations
+- `db/seed/full_snapshot.sql`: complete data-only snapshot for initializing the database
 - `db/tests.sql`: schema and constraint tests
 - `db/perf/`: optional synthetic-data benchmark and recorded output
 - `compose.yaml`, `compose.perf.yaml`: local database and optional performance settings
