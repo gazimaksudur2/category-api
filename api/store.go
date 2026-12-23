@@ -17,6 +17,23 @@ type store struct {
 	db *pgxpool.Pool
 }
 
+func partnerName(feed int) string {
+	switch feed {
+	case 11, 90:
+		return "Booking.com"
+	case 12:
+		return "Expedia"
+	case 13:
+		return "Vrbo"
+	case 21:
+		return "Agoda"
+	case 22:
+		return "Hotels.com"
+	default:
+		return ""
+	}
+}
+
 type location struct {
 	id            int64
 	path          string
@@ -172,7 +189,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		SELECT l.listing_id,
 		       'PG-' || lpad(p.property_group_id::text,
 		                     greatest(6, length(p.property_group_id::text)), '0'),
-		       l.feed, p.location_id, l.display_address,
+		       l.feed, l.partner_id, p.location_id, l.display_address,
 		       l.lat::text, l.lng::text,
 		       CASE WHEN l.distance_km IS NULL THEN NULL
 		            ELSE to_char(l.distance_km, 'FM999999990.00') || ' km' END,
@@ -206,7 +223,8 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		var featureImage, partnerPropertyType *string
 		var updatedAt *time.Time
 		if err := rows.Scan(
-			&item.ID, &item.PropertyGroupID, &item.Feed, &item.locationID, &display,
+			&item.ID, &item.PropertyGroupID, &item.Feed, &item.Partner.ID,
+			&item.locationID, &display,
 			&lat, &lng, &distance, &item.Property.PropertyName,
 			&item.Property.PropertySlug, &propertyTypeID, &item.Property.PropertyType,
 			&bedrooms, &bathrooms, &reviews, &occupancy,
@@ -231,6 +249,7 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		item.Property.EcoFriendly = ecoFriendly
 		item.Property.PetFriendly = petFriendly
 		item.Property.FeatureImage = featureImage
+		item.Partner.Name = partnerName(item.Feed)
 		item.Partner.PropertyType = partnerPropertyType
 		if bedrooms != nil || bathrooms != nil || reviews != nil || occupancy != nil {
 			item.Property.Counts = &Counts{
@@ -328,6 +347,7 @@ func (s store) addAmenities(ctx context.Context, items []Item) error {
 			*property.TopListedAmenities = append(*property.TopListedAmenities, Amenity{
 				ID: amenityID, Name: name,
 			})
+			property.TopAmenities = append(property.TopAmenities, name)
 		}
 	}
 	return rows.Err()

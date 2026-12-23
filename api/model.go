@@ -95,6 +95,7 @@ type Property struct {
 	PropertyTypeID     int32             `json:"PropertyTypeID"`
 	PropertyType       string            `json:"PropertyType"`
 	Amenities          map[string]string `json:"Amenities,omitempty"`
+	TopAmenities       []string          `json:"TopAmenities,omitempty"`
 	TopListedAmenities *[]Amenity        `json:"TopListedAmenities,omitempty"`
 	Counts             *Counts           `json:"Counts,omitempty"`
 	Price              json.Number       `json:"Price"`
@@ -108,6 +109,8 @@ type Property struct {
 }
 
 type Partner struct {
+	ID           string  `json:"ID"`
+	Name         string  `json:"Name,omitempty"`
 	PropertyType *string `json:"PropertyType,omitempty"`
 	URL          string  `json:"URL"`
 }

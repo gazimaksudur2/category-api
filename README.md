@@ -14,6 +14,8 @@ docker compose up -d --wait db
 
 On the first start, `db/init.sh` creates the schema and loads the complete data snapshot from `db/seed/full_snapshot.sql`. The snapshot contains example and synthetic records, not real accommodation offers, including Resort, Villa, Condo, Ski, Cabins and Beach Houses across the requested USA locations. Initialization scripts run only when PostgreSQL creates a new data volume; restarting with an existing volume does not reload the data.
 
+Listing partner names are mapped from feed IDs: 11 is Booking.com, 12 Expedia, 13 Vrbo, 21 Agoda, 22 Hotels.com, and the demo feed 90 Booking.com. The snapshot URLs point to partner search pages using synthetic property slugs; they are representative links, not verified property pages or affiliate links.
+
 For an existing database created before listing filters and property type IDs were added, apply both migrations once:
 
 ```sh
@@ -199,11 +201,22 @@ Successful requests return `200 application/json`. The existing top-level respon
           "PropertyTypeID": 1,
           "PropertyType": "Hotel",
           "Amenities": { "7": "Internet", "10": "Parking", "15": "View" },
+          "TopAmenities": ["Internet", "Parking", "View"],
+          "TopListedAmenities": [
+            { "ID": "7", "Name": "Internet" },
+            { "ID": "10", "Name": "Parking" },
+            { "ID": "15", "Name": "View" }
+          ],
           "Price": 205,
           "EcoFriendly": true,
           "PetFriendly": true
         },
-        "Partner": { "PropertyType": "Hotel", "URL": "https://example.com/demo/cat-demo-wharf-0001" }
+        "Partner": {
+          "ID": "CAT-DEMO-WHARF-0001",
+          "Name": "Booking.com",
+          "PropertyType": "Hotel",
+          "URL": "https://www.booking.com/searchresults.html?ss=demo+fishermans+wharf+hotel"
+        }
       }
     ],
     "AverageRating": 8.23,

@@ -94,6 +94,26 @@ func TestParseListingFilters(t *testing.T) {
 	}
 }
 
+func TestPartnerNameForFeed(t *testing.T) {
+	tests := []struct {
+		feed int
+		want string
+	}{
+		{feed: 11, want: "Booking.com"},
+		{feed: 12, want: "Expedia"},
+		{feed: 13, want: "Vrbo"},
+		{feed: 21, want: "Agoda"},
+		{feed: 22, want: "Hotels.com"},
+		{feed: 90, want: "Booking.com"},
+		{feed: 999, want: ""},
+	}
+	for _, test := range tests {
+		if got := partnerName(test.feed); got != test.want {
+			t.Errorf("partnerName(%d) = %q, want %q", test.feed, got, test.want)
+		}
+	}
+}
+
 func integrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -202,6 +222,23 @@ func TestDetailsUsesSeededLocationsAndPagination(t *testing.T) {
 			t.Fatalf("Count changed between pages: %d != %d", body.Result.Count, count)
 		}
 		for _, item := range body.Result.Items {
+			if item.Partner.ID == "" {
+				t.Fatalf("listing %q has no partner ID", item.ID)
+			}
+			if got, want := item.Partner.Name, partnerName(item.Feed); got != want {
+				t.Fatalf("listing %q partner name = %q, want %q", item.ID, got, want)
+			}
+			if item.Property.TopListedAmenities != nil {
+				if len(item.Property.TopAmenities) != len(*item.Property.TopListedAmenities) {
+					t.Fatalf("listing %q TopAmenities does not match TopListedAmenities", item.ID)
+				}
+				for i, amenity := range *item.Property.TopListedAmenities {
+					if item.Property.TopAmenities[i] != amenity.Name {
+						t.Fatalf("listing %q TopAmenities[%d] = %q, want %q",
+							item.ID, i, item.Property.TopAmenities[i], amenity.Name)
+					}
+				}
+			}
 			if _, ok := seen[item.ID]; ok {
 				t.Fatalf("listing %q appeared more than once", item.ID)
 			}

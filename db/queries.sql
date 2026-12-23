@@ -106,6 +106,15 @@ SELECT l.listing_id,
                'RoomSize', l.room_size_sqft, 'StarRating', l.star_rating,
                'UpdatedAt', l.updated_at),
            'Partner', jsonb_build_object(
+               'ID', l.partner_id,
+               'Name', CASE l.feed
+                   WHEN 11 THEN 'Booking.com'
+                   WHEN 12 THEN 'Expedia'
+                   WHEN 13 THEN 'Vrbo'
+                   WHEN 21 THEN 'Agoda'
+                   WHEN 22 THEN 'Hotels.com'
+                   WHEN 90 THEN 'Booking.com'
+               END,
                'PropertyType', l.partner_property_type, 'URL', l.partner_url))) AS item
 FROM page
 JOIN listing l USING (listing_id)
@@ -118,6 +127,8 @@ ORDER BY l.listing_id;
 PREPARE get_amenities(text[]) AS
 SELECT la.listing_id, jsonb_build_object(
            'Amenities', jsonb_object_agg(a.amenity_id::text, a.name),
+           'TopAmenities', coalesce(jsonb_agg(a.name
+               ORDER BY la.top_rank) FILTER (WHERE la.top_rank IS NOT NULL), '[]'),
            'TopListedAmenities', coalesce(jsonb_agg(
                jsonb_build_object('ID', a.amenity_id::text, 'Name', a.name)
                ORDER BY la.top_rank) FILTER (WHERE la.top_rank IS NOT NULL), '[]')) AS amenities
