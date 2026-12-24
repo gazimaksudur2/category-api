@@ -38,6 +38,7 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 	}{
 		{name: "missing key", target: "/v1/category/details/usa", want: http.StatusUnauthorized},
 		{name: "bad key", target: "/v1/category/details/usa", key: "wrong", want: http.StatusUnauthorized},
+		{name: "listing missing key", target: "/v1/listing/details/CAT-DEMO-WHARF-0001", want: http.StatusUnauthorized},
 		{name: "bad items", target: "/v1/category/details/usa?items=2", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid pet filter", target: "/v1/category/details/usa?pet_friendly=yes", key: "test-key", want: http.StatusBadRequest},
 		{name: "invalid guests", target: "/v1/category/details/usa?guests=0", key: "test-key", want: http.StatusBadRequest},
@@ -52,6 +53,7 @@ func TestDetailsAuthenticationAndValidation(t *testing.T) {
 		{name: "invalid limit", target: "/v1/category/details/usa?limit=abc", key: "test-key", want: http.StatusBadRequest},
 		{name: "long cursor", target: "/v1/category/details/usa?cursor=" + strings.Repeat("x", maxCursorBytes+1), key: "test-key", want: http.StatusBadRequest},
 		{name: "long slug", target: "/v1/category/details/" + strings.Repeat("x", maxSlugBytes+1), key: "test-key", want: http.StatusNotFound},
+		{name: "long listing ID", target: "/v1/listing/details/" + strings.Repeat("x", maxListingIDBytes+1), key: "test-key", want: http.StatusNotFound},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -91,6 +93,42 @@ func TestParseListingFilters(t *testing.T) {
 		len(filters.propertyTypes) != 3 || filters.propertyTypes[0] != 1 ||
 		filters.propertyTypes[2] != 5 {
 		t.Fatalf("unexpected parsed filters: %+v", filters)
+	}
+}
+
+func TestListingDetailsByID(t *testing.T) {
+	pool := integrationPool(t)
+	handler := newHandler(pool, "test-key")
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/v1/listing/details/CAT-DEMO-WHARF-0001",
+		nil,
+	)
+	request.Header.Set("x-api-key", "test-key")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", recorder.Code, recorder.Body)
+	}
+	var item Item
+	if err := json.Unmarshal(recorder.Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.ID != "CAT-DEMO-WHARF-0001" ||
+		item.Partner.ID != "CAT-DEMO-WHARF-0001" ||
+		item.Partner.Name != "Booking.com" ||
+		len(item.GeoInfo.Categories) == 0 ||
+		len(item.Property.TopAmenities) == 0 {
+		t.Fatalf("unexpected listing details: %+v", item)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/v1/listing/details/unknown-listing", nil)
+	request.Header.Set("x-api-key", "test-key")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("unknown listing status = %d, want 404; body: %s", recorder.Code, recorder.Body)
 	}
 }
 

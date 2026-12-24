@@ -1,8 +1,9 @@
 # Category Details API: Database Design
 
-PostgreSQL 16 with `ltree`. The Go API serves one read-only endpoint:
+PostgreSQL 16 with `ltree`. The Go API serves two read-only endpoints:
 
     GET /v1/category/details/{location}
+    GET /v1/listing/details/{id}
 
 Data is loaded once and never changed. There are no updates, history, soft deletes, users, bookings or translations.
 
@@ -113,7 +114,7 @@ It does not recompute the stats or check that their values are right.
 
 ### By the API server
 
-API key (`401`), parameter validation (`400`), unknown slug (`404`), `limit` default 20 and maximum 100. Pet policy, eco-friendly, guest count, price, amenities and property type filters run before pagination; check-in/check-out and date availability are not supported.
+API key (`401`), parameter validation (`400`), unknown location slug or listing ID (`404`), `limit` default 20 and maximum 100. Pet policy, eco-friendly, guest count, price, amenities and property type filters run before pagination; check-in/check-out and date availability are not supported.
 
 ## 4. Indexes
 
@@ -144,6 +145,8 @@ Which indexes PostgreSQL actually picks depends on data size. On the small demo 
 4. `get_amenities(ids)` once for the whole page.
 
 The extra row in step 3 shows whether another page exists. If it does, return `limit` items and set `NextCursor` to the last returned ID. IDs compare byte by byte (`COLLATE "C"`). Order has no business meaning.
+
+`GET /v1/listing/details/{id}` looks up one `listing.listing_id`, then returns the same listing object shape used in `Result.Items`. It uses the listing ID (one partner offer), not `PropertyGroupID` (the shared property); it adds the location lineage and amenities and returns `404` when no listing matches.
 
 Supported listing filters are `pet_friendly`, `eco_friendly`, `guests`, `min_price`/`max_price`, comma-separated `amenities` IDs and hyphen-separated `property_type` IDs. Filters combine with AND; every requested amenity must match, while a listing may match any selected property type. Prices and price bounds use the stored USD/night values. `guests` requires `listing.occupancy` to be at least the requested count. Check-in/check-out and date availability filtering are not supported. Filtered `Count` reflects the matching results; location `AverageRating` remains the unfiltered location statistic. `items=0` omits listings and does not run listing filters.
 

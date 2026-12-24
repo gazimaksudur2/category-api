@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	requestTimeout = 5 * time.Second
-	maxSlugBytes   = 512
-	maxCursorBytes = 100
-	maxAmenityIDs  = 100
-	maxTypeIDs     = 100
+	requestTimeout    = 5 * time.Second
+	maxSlugBytes      = 512
+	maxListingIDBytes = 512
+	maxCursorBytes    = 100
+	maxAmenityIDs     = 100
+	maxTypeIDs        = 100
 )
 
 type listingFilters struct {
@@ -44,6 +45,7 @@ func newHandler(db *pgxpool.Pool, apiKey string) http.Handler {
 	a := api{store: store{db: db}, key: []byte(apiKey)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/category/details/{location}", a.details)
+	mux.HandleFunc("GET /v1/listing/details/{id}", a.listingDetails)
 	return mux
 }
 
@@ -59,8 +61,12 @@ func validText(value string) bool {
 	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
+func (a api) authorized(r *http.Request) bool {
+	return subtle.ConstantTimeCompare([]byte(r.Header.Get("x-api-key")), a.key) == 1
+}
+
 func (a api) details(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("x-api-key")), a.key) != 1 {
+	if !a.authorized(r) {
 		writeError(w, http.StatusUnauthorized, "missing or wrong API key")
 		return
 	}
@@ -107,6 +113,49 @@ func (a api) details(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := json.Marshal(response)
+	if err != nil {
+		log.Printf("marshal response for %s: %v", r.URL.Path, err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write(append(body, '\n')); err != nil {
+		log.Printf("write response for %s: %v", r.URL.Path, err)
+	}
+}
+
+func (a api) listingDetails(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		writeError(w, http.StatusUnauthorized, "missing or wrong API key")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" || len(id) > maxListingIDBytes || !validText(id) {
+		writeError(w, http.StatusNotFound, "unknown listing")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+	item, err := a.store.listing(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "unknown listing")
+		return
+	}
+	if err != nil {
+		log.Printf("request %s: %v", r.URL.Path, err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	items := []Item{item}
+	if err := a.store.enrichItems(ctx, items); err != nil {
+		log.Printf("request %s: %v", r.URL.Path, err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+
+	body, err := json.Marshal(items[0])
 	if err != nil {
 		log.Printf("marshal response for %s: %v", r.URL.Path, err)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -323,34 +372,7 @@ func (a api) build(ctx context.Context, slug string, withItems bool, cursor stri
 		items = items[:limit]
 	}
 	if len(items) > 0 {
-		locationIDs := make([]int64, len(items))
-		for i := range items {
-			locationIDs[i] = items[i].locationID
-		}
-		lineages, err := a.store.lineages(ctx, locationIDs)
-		if err != nil {
-			return Response{}, err
-		}
-		for i := range items {
-			entries, ok := lineages[items[i].locationID]
-			if !ok {
-				return Response{}, errors.New("missing listing location lineage")
-			}
-			items[i].GeoInfo.Categories = make([]Place, 0, len(entries))
-			for _, entry := range entries {
-				items[i].GeoInfo.Categories = append(items[i].GeoInfo.Categories, entry.place)
-				switch entry.locationType {
-				case "country":
-					items[i].GeoInfo.Country = entry.place.Name
-				case "city":
-					items[i].GeoInfo.City = entry.place.Name
-				}
-				if entry.countryCode != nil {
-					items[i].GeoInfo.CountryCode = *entry.countryCode
-				}
-			}
-		}
-		if err := a.store.addAmenities(ctx, items); err != nil {
+		if err := a.store.enrichItems(ctx, items); err != nil {
 			return Response{}, err
 		}
 	}

@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -170,6 +172,25 @@ func filterArgs(filters listingFilters) []any {
 	}
 }
 
+const listingSelect = `
+	SELECT l.listing_id,
+	       'PG-' || lpad(p.property_group_id::text,
+	                     greatest(6, length(p.property_group_id::text)), '0'),
+	       l.feed, l.partner_id, p.location_id, l.display_address,
+	       l.lat::text, l.lng::text,
+	       CASE WHEN l.distance_km IS NULL THEN NULL
+	            ELSE to_char(l.distance_km, 'FM999999990.00') || ' km' END,
+	       l.name, l.slug, pt.property_type_id, pt.name,
+	       l.bedrooms, l.bathrooms, l.review_count, l.occupancy,
+	       l.price::text, l.review_score::text, l.star_rating::text,
+	       l.room_size_sqft::text, l.eco_friendly, l.pet_friendly,
+	       l.feature_image, l.updated_at,
+	       l.partner_property_type, l.partner_url
+	FROM listing l
+	JOIN property p USING (property_group_id)
+	JOIN property_type pt USING (property_type_id)
+	JOIN location loc ON loc.location_id = p.location_id`
+
 func (s store) matchingCount(ctx context.Context, path string, filters listingFilters) (int64, error) {
 	args := append([]any{path, ""}, filterArgs(filters)...)
 	var count int64
@@ -185,24 +206,7 @@ func (s store) matchingCount(ctx context.Context, path string, filters listingFi
 func (s store) page(ctx context.Context, path, cursor string, limit int, filters listingFilters) ([]Item, error) {
 	args := append([]any{path, cursor}, filterArgs(filters)...)
 	args = append(args, limit)
-	rows, err := s.db.Query(ctx, `
-		SELECT l.listing_id,
-		       'PG-' || lpad(p.property_group_id::text,
-		                     greatest(6, length(p.property_group_id::text)), '0'),
-		       l.feed, l.partner_id, p.location_id, l.display_address,
-		       l.lat::text, l.lng::text,
-		       CASE WHEN l.distance_km IS NULL THEN NULL
-		            ELSE to_char(l.distance_km, 'FM999999990.00') || ' km' END,
-		       l.name, l.slug, pt.property_type_id, pt.name,
-		       l.bedrooms, l.bathrooms, l.review_count, l.occupancy,
-		       l.price::text, l.review_score::text, l.star_rating::text,
-		       l.room_size_sqft::text, l.eco_friendly, l.pet_friendly,
-		       l.feature_image, l.updated_at,
-		       l.partner_property_type, l.partner_url
-		FROM listing l
-		JOIN property p USING (property_group_id)
-		JOIN property_type pt USING (property_type_id)
-		JOIN location loc ON loc.location_id = p.location_id
+	rows, err := s.db.Query(ctx, listingSelect+`
 		WHERE loc.path <@ $1::text::ltree AND l.listing_id > $2`+listingFilterSQL+`
 		ORDER BY l.listing_id
 		LIMIT $10`, args...)
@@ -213,52 +217,9 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 
 	items := make([]Item, 0, limit)
 	for rows.Next() {
-		var item Item
-		var display, lat, lng, distance *string
-		var bedrooms, bathrooms, reviews, occupancy *int
-		var propertyTypeID int32
-		var price string
-		var reviewScore, starRating, roomSize *string
-		var ecoFriendly, petFriendly *bool
-		var featureImage, partnerPropertyType *string
-		var updatedAt *time.Time
-		if err := rows.Scan(
-			&item.ID, &item.PropertyGroupID, &item.Feed, &item.Partner.ID,
-			&item.locationID, &display,
-			&lat, &lng, &distance, &item.Property.PropertyName,
-			&item.Property.PropertySlug, &propertyTypeID, &item.Property.PropertyType,
-			&bedrooms, &bathrooms, &reviews, &occupancy,
-			&price, &reviewScore, &starRating, &roomSize, &ecoFriendly,
-			&petFriendly, &featureImage, &updatedAt, &partnerPropertyType, &item.Partner.URL,
-		); err != nil {
+		item, err := scanItem(rows)
+		if err != nil {
 			return nil, err
-		}
-
-		item.GeoInfo = ItemGeoInfo{
-			LocationID:         strconv.FormatInt(item.locationID, 10),
-			Display:            display,
-			Lat:                lat,
-			Lng:                lng,
-			DistanceFromCenter: distance,
-		}
-		item.Property.Price = json.Number(price)
-		item.Property.PropertyTypeID = propertyTypeID
-		item.Property.ReviewScore = jsonNumber(reviewScore)
-		item.Property.StarRating = jsonNumber(starRating)
-		item.Property.RoomSize = jsonNumber(roomSize)
-		item.Property.EcoFriendly = ecoFriendly
-		item.Property.PetFriendly = petFriendly
-		item.Property.FeatureImage = featureImage
-		item.Partner.Name = partnerName(item.Feed)
-		item.Partner.PropertyType = partnerPropertyType
-		if bedrooms != nil || bathrooms != nil || reviews != nil || occupancy != nil {
-			item.Property.Counts = &Counts{
-				Bedroom: bedrooms, Bathroom: bathrooms, Reviews: reviews, Occupancy: occupancy,
-			}
-		}
-		if updatedAt != nil {
-			formatted := updatedAt.UTC().Format(timestampLayout)
-			item.Property.UpdatedAt = &formatted
 		}
 		items = append(items, item)
 	}
@@ -266,6 +227,62 @@ func (s store) page(ctx context.Context, path, cursor string, limit int, filters
 		return nil, err
 	}
 	return items, nil
+}
+
+func (s store) listing(ctx context.Context, id string) (Item, error) {
+	return scanItem(s.db.QueryRow(ctx, listingSelect+`
+		WHERE l.listing_id = $1`, id))
+}
+
+func scanItem(row pgx.Row) (Item, error) {
+	var item Item
+	var display, lat, lng, distance *string
+	var bedrooms, bathrooms, reviews, occupancy *int
+	var propertyTypeID int32
+	var price string
+	var reviewScore, starRating, roomSize *string
+	var ecoFriendly, petFriendly *bool
+	var featureImage, partnerPropertyType *string
+	var updatedAt *time.Time
+	if err := row.Scan(
+		&item.ID, &item.PropertyGroupID, &item.Feed, &item.Partner.ID,
+		&item.locationID, &display,
+		&lat, &lng, &distance, &item.Property.PropertyName,
+		&item.Property.PropertySlug, &propertyTypeID, &item.Property.PropertyType,
+		&bedrooms, &bathrooms, &reviews, &occupancy,
+		&price, &reviewScore, &starRating, &roomSize, &ecoFriendly,
+		&petFriendly, &featureImage, &updatedAt, &partnerPropertyType, &item.Partner.URL,
+	); err != nil {
+		return Item{}, err
+	}
+
+	item.GeoInfo = ItemGeoInfo{
+		LocationID:         strconv.FormatInt(item.locationID, 10),
+		Display:            display,
+		Lat:                lat,
+		Lng:                lng,
+		DistanceFromCenter: distance,
+	}
+	item.Property.Price = json.Number(price)
+	item.Property.PropertyTypeID = propertyTypeID
+	item.Property.ReviewScore = jsonNumber(reviewScore)
+	item.Property.StarRating = jsonNumber(starRating)
+	item.Property.RoomSize = jsonNumber(roomSize)
+	item.Property.EcoFriendly = ecoFriendly
+	item.Property.PetFriendly = petFriendly
+	item.Property.FeatureImage = featureImage
+	item.Partner.Name = partnerName(item.Feed)
+	item.Partner.PropertyType = partnerPropertyType
+	if bedrooms != nil || bathrooms != nil || reviews != nil || occupancy != nil {
+		item.Property.Counts = &Counts{
+			Bedroom: bedrooms, Bathroom: bathrooms, Reviews: reviews, Occupancy: occupancy,
+		}
+	}
+	if updatedAt != nil {
+		formatted := updatedAt.UTC().Format(timestampLayout)
+		item.Property.UpdatedAt = &formatted
+	}
+	return item, nil
 }
 
 func (s store) lineages(ctx context.Context, locationIDs []int64) (map[int64][]lineage, error) {
@@ -302,6 +319,40 @@ func (s store) lineages(ctx context.Context, locationIDs []int64) (map[int64][]l
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s store) enrichItems(ctx context.Context, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	locationIDs := make([]int64, len(items))
+	for i := range items {
+		locationIDs[i] = items[i].locationID
+	}
+	lineages, err := s.lineages(ctx, locationIDs)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		entries, ok := lineages[items[i].locationID]
+		if !ok {
+			return errors.New("missing listing location lineage")
+		}
+		items[i].GeoInfo.Categories = make([]Place, 0, len(entries))
+		for _, entry := range entries {
+			items[i].GeoInfo.Categories = append(items[i].GeoInfo.Categories, entry.place)
+			switch entry.locationType {
+			case "country":
+				items[i].GeoInfo.Country = entry.place.Name
+			case "city":
+				items[i].GeoInfo.City = entry.place.Name
+			}
+			if entry.countryCode != nil {
+				items[i].GeoInfo.CountryCode = *entry.countryCode
+			}
+		}
+	}
+	return s.addAmenities(ctx, items)
 }
 
 func (s store) addAmenities(ctx context.Context, items []Item) error {
